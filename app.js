@@ -33,12 +33,12 @@ async function loadMonth(quiet){
   if(!quiet){tx=[];loaded=false;editing=null;render()}
   const r=await sb.from('transactions').select('*').eq('ym',ym).order('date',{ascending:false}).order('created_at',{ascending:false});
   if(ym!==state.ym)return;loaded=true;
-  if(r.error)setStatus("Can't reach the ledger. Check your connection.");else{setStatus('');tx=r.data.map(fromRow)}
+  if(r.error){console.error(r.error);setStatus("Can't read the ledger. "+why(r.error))}else{setStatus('');tx=r.data.map(fromRow)}
   render();
 }
 async function loadSettings(){
   const r=await sb.from('settings').select('*').eq('id',1).maybeSingle();
-  if(r.error)return;if(r.data)settings={...DEFAULTS,...r.data};settingsKnown=true;fillPeople();fillSetup();render();
+  if(r.error){console.error(r.error);return}if(r.data)settings={...DEFAULTS,...r.data};settingsKnown=true;fillPeople();fillSetup();render();
 }
 async function saveSettings(patch){
   if(!settingsKnown)return toast('Still loading. Try again in a moment.');
