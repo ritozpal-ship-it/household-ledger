@@ -25,9 +25,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <style>
-:root{--who0:#b45f06;--who1:#a3327f}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--who0:#f0a857;--who1:#e58cc5}}
-:root[data-theme="dark"]{--who0:#f0a857;--who1:#e58cc5}
+:root{--who0:#b45f06;--who1:#a3327f;--family:#51606e}
+.tile.f{border-top:4px solid var(--family)}.split .f{background:var(--family)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--who0:#f0a857;--who1:#e58cc5;--family:#a9b8c6}}
+:root[data-theme="dark"]{--who0:#f0a857;--who1:#e58cc5;--family:#a9b8c6}
 .tiles.two{grid-template-columns:1fr 1fr}
 .tile.who0{border-top:4px solid var(--who0)}.tile.who1{border-top:4px solid var(--who1)}
 .tile.who0 small{color:var(--who0);font-weight:600}.tile.who1 small{color:var(--who1);font-weight:600}
@@ -96,7 +97,8 @@ section[hidden]{display:none}
 section{display:flex;flex-direction:column;gap:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
 .card h2{font-size:17px;margin-bottom:10px}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:560px){.tiles{grid-template-columns:1fr 1fr}}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
 .tile small{display:block;color:var(--mute);font-size:13px}
 .tile b{font-family:var(--display);font-size:clamp(17px,5vw,26px);overflow-wrap:anywhere}
@@ -114,6 +116,7 @@ section{display:flex;flex-direction:column;gap:14px}
 <section id="v-overview">
   <div class="tiles">
     <div class="tile t"><small>Total spent</small><b id="tTotal"></b></div>
+    <div class="tile f"><small>Family</small><b id="tFamily"></b></div>
     <div class="tile p"><small>Personal</small><b id="tPersonal"></b></div>
     <div class="tile w"><small>Professional</small><b id="tPro"></b></div>
   </div>
@@ -137,7 +140,7 @@ section{display:flex;flex-direction:column;gap:14px}
 .row .m{font-size:13px;color:var(--mute)}
 .row .a{font-weight:600;text-align:right}
 .pill{justify-self:end;border:0;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:600;cursor:pointer;color:#fff}
-.pill.personal{background:var(--personal)}.pill.professional{background:var(--pro)}
+.pill.family{background:var(--family)}.pill.personal{background:var(--personal)}.pill.professional{background:var(--pro)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pill{color:#0c1210}}
 :root[data-theme="dark"] .pill{color:#0c1210}
 .unsure{color:var(--warn);font-size:12.5px}
@@ -152,6 +155,7 @@ section{display:flex;flex-direction:column;gap:14px}
 <section id="v-spending" hidden>
   <div class="chips" role="group" aria-label="Filter by type">
     <button class="chip" data-f="all" aria-pressed="true">All</button>
+    <button class="chip" data-f="family" aria-pressed="false">Family</button>
     <button class="chip" data-f="personal" aria-pressed="false">Personal</button>
     <button class="chip" data-f="professional" aria-pressed="false">Professional</button>
   </div>
@@ -163,7 +167,7 @@ section{display:flex;flex-direction:column;gap:14px}
 form.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 form.grid .wide{grid-column:1/-1}
 label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px;min-width:0}
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);padding:4px;border-radius:10px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--soft);padding:4px;border-radius:10px}
 .seg label{flex-direction:row;justify-content:center;padding:8px;border-radius:7px;cursor:pointer;color:var(--ink);font-size:14px;font-weight:500}
 .seg input{position:absolute;opacity:0}
 .seg label:has(input:checked){background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.1)}
@@ -187,7 +191,8 @@ label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4p
       <label>Category<select class="field" id="mCat"></select></label>
       <label>Paid by<select class="field" id="mWho"></select></label>
       <div class="seg wide" role="radiogroup" aria-label="Type">
-        <label><input type="radio" name="mType" id="mTypeP" value="personal" checked>Personal</label>
+        <label><input type="radio" name="mType" id="mTypeF" value="family" checked>Family</label>
+        <label><input type="radio" name="mType" id="mTypeP" value="personal">Personal</label>
         <label><input type="radio" name="mType" id="mTypeW" value="professional">Professional</label>
       </div>
       <button class="btn main wide" type="submit" id="mSave">Save expense</button>
@@ -199,13 +204,13 @@ label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4p
       <label>Statement file (PDF, CSV or Excel)<input class="field" id="file" type="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv"></label>
       <label>Whose statement<select class="field" id="sWho"></select></label>
       <button class="btn main" id="scan" disabled>Scan statement</button>
-      <p class="note">Claude reads the statement text (sent through your own private server) to list each spend and mark it personal or professional. Nothing is saved until you review the list and confirm. The file itself is never stored.</p>
+      <p class="note">Claude reads the statement text (sent through your own private server) to list each spend and mark it family, personal or professional. Nothing is saved until you review the list and confirm. The file itself is never stored.</p>
       <div id="progress" role="status"></div>
     </div>
   </div>
   <div class="card" id="reviewCard" hidden>
     <h2 id="reviewTitle">Review</h2>
-    <p class="note">Tap a coloured label to switch between personal and professional. Untick anything you do not want saved.</p>
+    <p class="note">Tap a coloured label to switch between family, personal and professional. Untick anything you do not want saved.</p>
     <div id="review"></div>
     <div class="actions" style="margin-top:12px">
       <button class="btn main" id="saveReview">Save</button>
@@ -221,7 +226,7 @@ label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4p
       <label>First person<input class="field" id="name0" type="text" maxlength="24"></label>
       <label>Second person<input class="field" id="name1" type="text" maxlength="24"></label>
       <label class="wide">Currency code<input class="field" id="currency" type="text" maxlength="3" placeholder="SGD"></label>
-      <label class="wide">What counts as professional for you
+      <label class="wide">How to tell family, personal and professional apart
         <textarea class="field" id="hint" rows="4" maxlength="600" placeholder="e.g. Anything from Apify, AWS or Grab rides on weekdays before 9am is work. Client lunches are work."></textarea></label>
       <button class="btn main wide" type="submit">Save setup</button>
     </form>

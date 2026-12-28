@@ -3,6 +3,8 @@ const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFWORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const XLSXJS='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const DEFAULTS={names:['Me','My wife'],currency:'SGD',hint:'',rules:[]};
+const TYPES=['family','personal','professional'],TLABEL={family:'Family',personal:'Personal',professional:'Professional'};
+const typeOf=t=>TYPES.includes(t)?t:'family',nextType=t=>TYPES[(TYPES.indexOf(typeOf(t))+1)%3];
 const TABS=['overview','spending','add','setup'];
 const $=id=>document.getElementById(id);
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -27,7 +29,7 @@ const must=r=>{if(r.error)throw r.error;return r.data};
 /* ---------- data ---------- */
 const fromRow=r=>({...r,desc:r.descr,amount:+r.amount});
 function txDoc(o){const amount=Math.round(Number(o.amount)*100)/100;
-  return {date:o.date,ym:o.date.slice(0,7),descr:String(o.desc).slice(0,80),amount,type:o.type==='professional'?'professional':'personal',category:CATS.includes(o.category)?o.category:'Other',who:o.who?1:0,source:o.source||'manual'}}
+  return {date:o.date,ym:o.date.slice(0,7),descr:String(o.desc).slice(0,80),amount,type:typeOf(o.type),category:CATS.includes(o.category)?o.category:'Other',who:o.who?1:0,source:o.source||'manual'}}
 async function loadMonth(quiet){
   if(!sb||!member)return;const ym=state.ym;
   if(!quiet){tx=[];loaded=false;editing=null;render()}
@@ -79,26 +81,26 @@ function render(){
 function emptyBox(){return h('div',{class:'empty'},!loaded?'Loading this month…':['Nothing recorded for this month yet. ',h('a',{href:'#add'},'Add an expense or upload a statement')])}
 function renderOverview(){
   const sum=f=>tx.filter(f).reduce((s,t)=>s+(+t.amount||0),0);
-  const P=sum(t=>t.type!=='professional'),W=sum(t=>t.type==='professional'),T=P+W;
+  const F=sum(t=>typeOf(t.type)==='family'),P=sum(t=>t.type==='personal'),W=sum(t=>t.type==='professional'),T=F+P+W;$('tFamily').textContent=money(F);
   const nm=names();$('n0').textContent=nm[0];$('n1').textContent=nm[1];$('tWho0').textContent=money(sum(t=>!t.who));$('tWho1').textContent=money(sum(t=>!!t.who));renderYear();
   $('tTotal').textContent=money(T);$('tPersonal').textContent=money(P);$('tPro').textContent=money(W);
   const body=$('ovBody');body.replaceChildren();
   if(!tx.length){body.append(emptyBox());return}
   const pct=v=>T?(v/T*100).toFixed(1)+'%':'0%';
-  body.append(h('h2',{},'Personal against professional'),
-    h('div',{class:'split'},h('i',{class:'p',style:'width:'+pct(P)}),h('i',{class:'w',style:'width:'+pct(W)})),
-    h('div',{class:'legend'},h('span',{},h('i',{class:'dot',style:'background:var(--personal)'}),'Personal '+pct(P)),h('span',{},h('i',{class:'dot',style:'background:var(--pro)'}),'Professional '+pct(W))));
-  const groups=(keyOf,title)=>{const g={};for(const t of tx){const k=keyOf(t);g[k]=g[k]||{p:0,w:0};g[k][t.type==='professional'?'w':'p']+=+t.amount||0}
-    const list=Object.entries(g).sort((a,b)=>(b[1].p+b[1].w)-(a[1].p+a[1].w));const max=Math.max(...list.map(x=>x[1].p+x[1].w),1);
+  body.append(h('h2',{},'Family, personal and professional'),
+    h('div',{class:'split'},h('i',{class:'f',style:'width:'+pct(F)}),h('i',{class:'p',style:'width:'+pct(P)}),h('i',{class:'w',style:'width:'+pct(W)})),
+    h('div',{class:'legend'},h('span',{},h('i',{class:'dot',style:'background:var(--family)'}),'Family '+pct(F)),h('span',{},h('i',{class:'dot',style:'background:var(--personal)'}),'Personal '+pct(P)),h('span',{},h('i',{class:'dot',style:'background:var(--pro)'}),'Professional '+pct(W))));
+  const groups=(keyOf,title)=>{const g={};for(const t of tx){const k=keyOf(t);g[k]=g[k]||{f:0,p:0,w:0};g[k][{family:'f',personal:'p',professional:'w'}[typeOf(t.type)]]+=+t.amount||0}
+    const tot=v=>v.f+v.p+v.w;const list=Object.entries(g).sort((a,b)=>tot(b[1])-tot(a[1]));const max=Math.max(...list.map(x=>tot(x[1])),1);
     body.append(h('h2',{style:'margin-top:18px'},title));
     for(const [k,v] of list)body.append(h('div',{class:'bar'},h('span',{},k),
-      h('div',{class:'split'},h('i',{class:'p',style:'width:'+(v.p/max*100)+'%'}),h('i',{class:'w',style:'width:'+(v.w/max*100)+'%'})),h('b',{},money(v.p+v.w))))};
+      h('div',{class:'split'},h('i',{class:'f',style:'width:'+(v.f/max*100)+'%'}),h('i',{class:'p',style:'width:'+(v.p/max*100)+'%'}),h('i',{class:'w',style:'width:'+(v.w/max*100)+'%'})),h('b',{},money(tot(v)))))};
   groups(t=>t.category||'Other','By category');
 }
 function renderList(){
   const list=$('txList');list.replaceChildren();
   const q=$('search').value.trim().toLowerCase();
-  const rows=tx.filter(t=>(state.filter==='all'||t.type===state.filter)&&(!q||String(t.desc).toLowerCase().includes(q)||String(t.category).toLowerCase().includes(q)));
+  const rows=tx.filter(t=>(state.filter==='all'||typeOf(t.type)===state.filter)&&(!q||String(t.desc).toLowerCase().includes(q)||String(t.category).toLowerCase().includes(q)));
   if(!tx.length){list.append(h('div',{class:'card',style:'grid-column:1/-1'},emptyBox()));return}
   [0,1].forEach(w=>{const mine=rows.filter(t=>(t.who?1:0)===w);
     list.append(h('div',{class:'card col who'+w},h('div',{class:'colhead'},h('span',{},names()[w]),h('b',{},money(mine.reduce((s,t)=>s+(+t.amount||0),0)))),
@@ -109,17 +111,17 @@ function rowEl(t){
   const open=()=>{if(editing)return;editing=t.id;row.append(editorEl(t))};
   row.append(h('button',{class:'d',onclick:open,'aria-label':'Edit '+t.desc},t.desc),h('span',{class:'a'},money(t.amount)),
     h('span',{class:'m'},t.date.slice(8)+'/'+t.date.slice(5,7)+' · '+(t.category||'Other')),
-    h('button',{class:'pill '+(t.type==='professional'?'professional':'personal'),title:'Switch type',onclick:()=>flip(t)},t.type==='professional'?'Professional':'Personal'));
+    h('button',{class:'pill '+typeOf(t.type),title:'Switch type',onclick:()=>flip(t)},TLABEL[typeOf(t.type)]));
   return row;
 }
-async function flip(t){const type=t.type==='professional'?'personal':'professional';
+async function flip(t){const type=nextType(t.type);
   try{must(await sb.from('transactions').update({type}).eq('id',t.id));t.type=type;render();learn(t.desc,type)}catch(e){fail(e,'change the type')}}
 function catSelect(id,val){const s=h('select',{class:'field',id});for(const c of CATS)s.append(h('option',{value:c,selected:c===val},c));return s}
 function whoSelect(id,val){const s=h('select',{class:'field',id});names().forEach((n,i)=>s.append(h('option',{value:i,selected:i===(val?1:0)},n)));return s}
 function editorEl(t){
   const f={amount:h('input',{class:'field',id:'eAmount',type:'number',step:'0.01',min:'0',value:t.amount,'aria-label':'Amount'}),date:h('input',{class:'field',id:'eDate',type:'date',value:t.date,'aria-label':'Date'}),
     desc:h('input',{class:'field wide',id:'eDesc',type:'text',maxlength:'80',value:t.desc,'aria-label':'Description'}),cat:catSelect('eCat',t.category),who:whoSelect('eWho',t.who),
-    type:h('select',{class:'field wide',id:'eType','aria-label':'Type'},h('option',{value:'personal',selected:t.type!=='professional'},'Personal'),h('option',{value:'professional',selected:t.type==='professional'},'Professional'))};
+    type:h('select',{class:'field wide',id:'eType','aria-label':'Type'},TYPES.map(v=>h('option',{value:v,selected:typeOf(t.type)===v},TLABEL[v])))};
   const close=()=>{editing=null;loadMonth(true)};
   let armed=false;
   const del=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;del.textContent='Tap again to delete';return}
@@ -136,10 +138,10 @@ function fillPeople(){for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s
 function fillSetup(){if(document.activeElement&&$('setupForm').contains(document.activeElement))return;
   $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';$('hint').value=settings.hint||'';
   $('whoami').textContent=session?'Signed in as '+session.user.email+'.':'';
-  const n=(settings.rules||[]).length;$('rulesNote').textContent=n?n+' merchant'+(n>1?'s':'')+' remembered from your corrections. They guide the next statement scan.':'When you switch an expense between personal and professional, the merchant is remembered for the next statement scan.'}
+  const n=(settings.rules||[]).length;$('rulesNote').textContent=n?n+' merchant'+(n>1?'s':'')+' remembered from your corrections. They guide the next statement scan.':'When you switch an expense between family, personal and professional, the merchant is remembered for the next statement scan.'}
 $('manual').addEventListener('submit',async e=>{e.preventDefault();
   const amount=parseFloat($('mAmount').value);if(!(amount>0))return toast('Enter an amount above zero.');
-  const doc=txDoc({amount,date:$('mDate').value,desc:$('mDesc').value.trim(),category:$('mCat').value,who:+$('mWho').value,type:$('mTypeW').checked?'professional':'personal'});
+  const doc=txDoc({amount,date:$('mDate').value,desc:$('mDesc').value.trim(),category:$('mCat').value,who:+$('mWho').value,type:document.querySelector('input[name=mType]:checked').value});
   $('mSave').disabled=true;
   try{must(await sb.from('transactions').insert(doc));$('mAmount').value='';$('mDesc').value='';toast('Saved '+money(doc.amount)+'.');state.ym=doc.ym;loadMonth(true)}
   catch(err){fail(err,'save this expense')}
@@ -182,9 +184,9 @@ Lines to process now:
 ${lines.join('\n')}
 
 Return ONLY a JSON array, no prose. One object per money-out transaction in the lines to process (purchases, bills, fees, cash withdrawals). Skip money in (salary, refunds, deposits, interest), balances, totals, card bill repayments and transfers between the holder's own accounts. If there is none, return [].
-Each object: {"date":"YYYY-MM-DD","desc":"clean merchant or description, at most 60 characters","amount":positive number,"type":"personal" or "professional","category":one of ${JSON.stringify(CATS)},"sure":true or false}
-"professional" means spent for work or a business: business travel and hotels, client meals, software, cloud and API subscriptions, co-working, courier and printing, conferences, professional fees. Everything for the home, family, groceries, leisure and personal shopping is "personal". Use category "Work" for professional spends that fit no other category. Set "sure" to false when the type is a guess.
-${settings.hint?'The household says about professional spending: '+settings.hint+'\n':''}${rules?'Merchants the household already classified (follow these):\n'+rules:''}`;
+Each object: {"date":"YYYY-MM-DD","desc":"clean merchant or description, at most 60 characters","amount":positive number,"type":"family", "personal" or "professional","category":one of ${JSON.stringify(CATS)},"sure":true or false}
+"family" means shared household spending: rent, utilities, groceries, children, school, helper, family meals, outings and holidays. "personal" means one person's own spending: their clothes, hobbies, personal care, gifts they buy, lunches on their own. "professional" means spent for work or a business: business travel and hotels, client meals, software, cloud and API subscriptions, co-working, courier and printing, conferences, professional fees. Use category "Work" for professional spends that fit no other category. When unsure between family and personal, choose "family". Set "sure" to false when the type is a guess.
+${settings.hint?'The household says about how to sort its spending: '+settings.hint+'\n':''}${rules?'Merchants the household already classified (follow these):\n'+rules:''}`;
 }
 function parseArray(text){const a=text.indexOf('['),b=text.lastIndexOf(']');if(a<0||b<a)return [];try{const v=JSON.parse(text.slice(a,b+1));return Array.isArray(v)?v:[]}catch(e){return []}}
 async function askClaude(prompt){const r=await sb.functions.invoke('scan',{body:{prompt}});if(r.error)throw r.error;if(!r.data||typeof r.data.text!=='string')throw new Error('scan');return r.data.text}
@@ -198,7 +200,7 @@ $('scan').addEventListener('click',async()=>{
     if(lines.length>2400)throw new Error('This file is very long. Upload one statement period at a time.');
     const head=lines.slice(0,15),found=[],size=70,parts=Math.ceil(lines.length/size);let skipped=0;
     for(let i=0;i<parts;i++){
-      prog.textContent='Sorting personal from professional: part '+(i+1)+' of '+parts+' ('+found.length+' spends found)';
+      prog.textContent='Sorting family, personal and professional: part '+(i+1)+' of '+parts+' ('+found.length+' spends found)';
       try{found.push(...parseArray(await askClaude(buildPrompt(lines.slice(i*size,(i+1)*size),head,file.name))))}catch(e){console.error(e);skipped++}
     }
     const clean=found.filter(o=>o&&validDate(o.date)&&Number(o.amount)>0&&Number(o.amount)<1e9&&o.desc).map(o=>({...txDoc({...o,who:+$('sWho').value,source:'statement'}),sure:o.sure!==false,keep:true,dup:false}));
@@ -219,7 +221,7 @@ function renderReview(){
     $('saveReview').textContent='Save '+k.length+' ('+money(k.reduce((s,x)=>s+x.amount,0))+')';$('saveReview').disabled=!k.length};
   p.forEach((x,i)=>{
     const flag=h('span',{class:'unsure'},x.err?'Not saved':x.dup?'Already in the ledger':x.sure?'':'Not sure, please check');
-    const pill=h('button',{class:'pill '+x.type,type:'button',onclick:()=>{x.type=x.type==='professional'?'personal':'professional';x.sure=true;x.changed=true;pill.className='pill '+x.type;pill.textContent=x.type==='professional'?'Professional':'Personal';flag.textContent=x.dup?'Already in the ledger':''}},x.type==='professional'?'Professional':'Personal');
+    const pill=h('button',{class:'pill '+x.type,type:'button',onclick:()=>{x.type=nextType(x.type);x.sure=true;x.changed=true;pill.className='pill '+x.type;pill.textContent=TLABEL[x.type];flag.textContent=x.dup?'Already in the ledger':''}},TLABEL[x.type]);
     const sel=h('select',{id:'rvCat'+i,'aria-label':'Category',onchange:()=>x.category=sel.value});for(const c of CATS)sel.append(h('option',{value:c,selected:c===x.category},c));
     box.append(h('div',{class:'rv'},h('input',{type:'checkbox',id:'rvKeep'+i,checked:x.keep,'aria-label':'Save '+x.descr,onchange:e=>{x.keep=e.target.checked;count()}}),
       h('span',{},h('b',{},x.descr),h('br'),h('span',{style:'font-size:13px;color:var(--mute)'},x.date+' '),flag),
