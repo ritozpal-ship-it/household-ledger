@@ -57,7 +57,7 @@ function renderYear(){
 }
 async function loadSettings(){
   const r=await sb.from('settings').select('*').eq('id',1).maybeSingle();
-  if(r.error){console.error(r.error);return}if(r.data)settings={...DEFAULTS,...r.data};settingsKnown=true;fillPeople();fillSetup();render();
+  if(r.error){console.error(r.error);return}if(r.data)settings={...DEFAULTS,...r.data};settingsKnown=true;fillPeople();fillSetup();render();runRecurring();
 }
 async function saveSettings(patch){
   if(!settingsKnown)return toast('Still loading. Try again in a moment.');
@@ -134,9 +134,33 @@ function editorEl(t){
 }
 
 /* ---------- manual entry and setup ---------- */
-function hints(){const v=settings.hint||'';try{const o=JSON.parse(v);if(o&&typeof o==='object')return {family:o.family||'',personal:o.personal||'',professional:o.professional||''}}catch(e){}return {family:'',personal:'',professional:v}}
+function extras(){const v=settings.hint||'';try{const o=JSON.parse(v);if(o&&typeof o==='object'&&!Array.isArray(o))return o}catch(e){}return {professional:v}}
+function hints(){const o=extras();return {family:o.family||'',personal:o.personal||'',professional:o.professional||''}}
+function saveExtras(patch){return saveSettings({hint:JSON.stringify({...extras(),...patch})})}
+/* ---------- recurring expenses ---------- */
+function recurring(){const r=extras().recurring;return Array.isArray(r)?r:[]}
+const pad=n=>String(n).padStart(2,'0');
+function occDate(ym,day){const [y,m]=ym.split('-').map(Number);return ym+'-'+pad(Math.min(day,new Date(y,m,0).getDate()))}
+function nextYm(ym){const [y,m]=ym.split('-').map(Number);return m===12?(y+1)+'-01':y+'-'+pad(m+1)}
+let recBusy=false;
+async function runRecurring(){
+  if(recBusy||!member||!settingsKnown||!recurring().length)return;recBusy=true;
+  try{const now=today(),rows=[],upd=recurring().map(r=>({...r}));
+    for(const r of upd){let ym=r.last?nextYm(r.last):r.start,n=0;
+      while(ym<=now.slice(0,7)&&n<36){const d=occDate(ym,r.day);if(d>now)break;
+        rows.push({id:r.id.slice(0,24)+ym.replace('-','').padStart(12,'0'),...txDoc({date:d,desc:r.desc,amount:r.amount,category:r.category,who:r.who,type:r.type,source:'recurring'})});r.last=ym;ym=nextYm(ym);n++}}
+    if(rows.length){must(await sb.from('transactions').upsert(rows,{onConflict:'id',ignoreDuplicates:true}));await saveExtras({recurring:upd});
+      toast('Added '+rows.length+' recurring expense'+(rows.length>1?'s':'')+'.');loadMonth(true)}
+  }catch(e){console.error(e)}
+  recBusy=false}
+function renderRecurring(){const box=$('recList');box.replaceChildren();const list=recurring();
+  if(!list.length){box.append(h('p',{class:'note'},'None yet. Tick "Repeat every month on this day" when you add an expense.'));return}
+  for(const r of list){let armed=false;
+    const stop=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;stop.textContent='Tap again to stop';return}
+      if(await saveExtras({recurring:recurring().filter(x=>x.id!==r.id)})){renderRecurring();toast('Stopped. Entries already added stay in the ledger.')}}},'Stop');
+    box.append(h('div',{class:'rec'},h('b',{},r.desc+' · '+money(r.amount)),stop,h('small',{},'Day '+r.day+' of each month · '+names()[r.who?1:0]+' · '+TLABEL[typeOf(r.type)]+' · '+(r.category||'Other'))))}}
 function fillPeople(){for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s.replaceChildren();names().forEach((n,i)=>s.append(h('option',{value:i},n)));if(v)s.value=v}}
-function fillSetup(){if(document.activeElement&&$('setupForm').contains(document.activeElement))return;
+function fillSetup(){renderRecurring();if(document.activeElement&&$('setupForm').contains(document.activeElement))return;
   $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';const hv=hints();$('hintF').value=hv.family;$('hintP').value=hv.personal;$('hintW').value=hv.professional;
   $('whoami').textContent=session?'Signed in as '+session.user.email+'.':'';
   const n=(settings.rules||[]).length;$('rulesNote').textContent=n?n+' merchant'+(n>1?'s':'')+' remembered from your corrections. They guide the next statement scan.':'When you switch an expense between family, personal and professional, the merchant is remembered for the next statement scan.'}
@@ -144,12 +168,21 @@ $('manual').addEventListener('submit',async e=>{e.preventDefault();
   const amount=parseFloat($('mAmount').value);if(!(amount>0))return toast('Enter an amount above zero.');
   const doc=txDoc({amount,date:$('mDate').value,desc:$('mDesc').value.trim(),category:$('mCat').value,who:+$('mWho').value,type:document.querySelector('input[name=mType]:checked').value});
   $('mSave').disabled=true;
-  try{must(await sb.from('transactions').insert(doc));$('mAmount').value='';$('mDesc').value='';toast('Saved '+money(doc.amount)+'.');state.ym=doc.ym;loadMonth(true)}
+  try{
+    if($('mRepeat').checked){
+      if(!settingsKnown)throw new Error('Setup is still loading. Try again in a moment.');
+      const day=+doc.date.slice(8),tpl={id:crypto.randomUUID(),desc:doc.descr,amount:doc.amount,day,category:doc.category,who:doc.who,type:doc.type,start:doc.ym};
+      if(!await saveExtras({recurring:[...recurring(),tpl]}))return void($('mSave').disabled=false);
+      $('mRepeat').checked=false;$('mAmount').value='';$('mDesc').value='';renderRecurring();
+      if(doc.date>today())toast('Recurring expense saved. It will be added on '+doc.date+' and on day '+day+' of every month after.');
+      else{toast('Saved. It repeats on day '+day+' of every month.');state.ym=doc.ym;await runRecurring();loadMonth(true)}
+    }else{must(await sb.from('transactions').insert(doc));$('mAmount').value='';$('mDesc').value='';toast('Saved '+money(doc.amount)+'.');state.ym=doc.ym;loadMonth(true)}
+  }
   catch(err){fail(err,'save this expense')}
   $('mSave').disabled=false});
 $('setupForm').addEventListener('submit',async e=>{e.preventDefault();
   const cur=($('currency').value||'SGD').toUpperCase().replace(/[^A-Z]/g,'').slice(0,3)||'SGD';
-  if(await saveSettings({names:[$('name0').value.trim()||DEFAULTS.names[0],$('name1').value.trim()||DEFAULTS.names[1]],currency:cur,hint:JSON.stringify({family:$('hintF').value.trim(),personal:$('hintP').value.trim(),professional:$('hintW').value.trim()})})){document.activeElement.blur();fillPeople();fillSetup();render();toast('Setup saved.')}});
+  if(await saveSettings({names:[$('name0').value.trim()||DEFAULTS.names[0],$('name1').value.trim()||DEFAULTS.names[1]],currency:cur,hint:JSON.stringify({...extras(),family:$('hintF').value.trim(),personal:$('hintP').value.trim(),professional:$('hintW').value.trim()})})){document.activeElement.blur();fillPeople();fillSetup();render();toast('Setup saved.')}});
 let clearArmed=false;$('clearRules').addEventListener('click',async()=>{if(!clearArmed){clearArmed=true;$('clearRules').textContent='Tap again to forget them';return}
   clearArmed=false;$('clearRules').textContent='Forget learned merchants';if(await saveSettings({rules:[]})){fillSetup();toast('Learned merchants cleared.')}});
 
@@ -268,7 +301,7 @@ function shift(n){const [y,m]=state.ym.split('-').map(Number);const d=new Date(y
 $('prevMonth').addEventListener('click',()=>shift(-1));$('nextMonth').addEventListener('click',()=>shift(1));
 for(const c of document.querySelectorAll('.chip'))c.addEventListener('click',()=>{state.filter=c.dataset.f;for(const o of document.querySelectorAll('.chip'))o.setAttribute('aria-pressed',o===c);renderList()});
 $('search').addEventListener('input',()=>{if(!editing)renderList()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&member&&!editing&&!busy)loadMonth(true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&member&&!editing&&!busy){loadMonth(true);loadSettings()}});
 
 (function start(){
   for(const c of CATS)$('mCat').append(h('option',{value:c},c));
