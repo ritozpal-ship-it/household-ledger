@@ -1,4 +1,4 @@
-const CATS=['Groceries','Dining','Transport','Home & bills','Shopping','Health','Kids','Travel','Leisure','Subscriptions','Work','Other'];
+const CATS=['Groceries','Dining','Transport','Home & bills','Shopping','Health','Kids','Helper','Gifts','Travel','Leisure','Subscriptions','Work','Other'];
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFWORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const XLSXJS='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
