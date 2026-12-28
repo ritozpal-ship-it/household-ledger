@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Household ledger</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e6f5a">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one narrow ledger column, month at the top, four views behind tabs. */
+:root{--bg:#f2f5f3;--card:#fff;--ink:#16211d;--mute:#5d6b65;--line:#d9e0dc;--personal:#0e6f5a;--pro:#3d4fc4;--warn:#a2590b;--bad:#b3261e;--soft:#e6ece9;
+--display:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif;--body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#101614;--card:#18201d;--ink:#e8efeb;--mute:#96a59e;--line:#2a3531;--personal:#4fc3a5;--pro:#8e9bff;--warn:#e0a252;--bad:#ff8a80;--soft:#202a26}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#101614;--card:#18201d;--ink:#e8efeb;--mute:#96a59e;--line:#2a3531;--personal:#4fc3a5;--pro:#8e9bff;--warn:#e0a252;--bad:#ff8a80;--soft:#202a26}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);font-variant-numeric:tabular-nums}
+main{max-width:720px;margin:0 auto;padding:16px 16px 64px;display:flex;flex-direction:column;gap:16px}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--pro);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:26px;letter-spacing:-.01em}
+.month{display:flex;align-items:center;gap:4px}
+.month span{min-width:132px;text-align:center;font-weight:600}
+.icon{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:18px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--soft);padding:4px;border-radius:12px}
+nav a{text-align:center;padding:9px 4px;border-radius:9px;text-decoration:none;color:var(--mute);font-weight:500;font-size:14px}
+nav a[aria-current="page"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+#status{font-size:14px;color:var(--warn);min-height:0}
+#status:empty{display:none}
+</style>
+<header>
+  <h1>Household ledger</h1>
+  <div class="month">
+    <button class="icon" id="prevMonth" aria-label="Previous month">‹</button>
+    <span id="monthLabel"></span>
+    <button class="icon" id="nextMonth" aria-label="Next month">›</button>
+  </div>
+</header>
+<nav aria-label="Views">
+  <a href="#overview" data-tab="overview">Overview</a>
+  <a href="#spending" data-tab="spending">Spending</a>
+  <a href="#add" data-tab="add">Add</a>
+  <a href="#setup" data-tab="setup">Setup</a>
+</nav>
+<div id="status" role="status"></div>
+
+<section id="v-login" hidden>
+  <div class="card">
+    <h2>Sign in</h2>
+    <form id="loginForm" style="display:grid;gap:10px">
+      <label>Your email<input class="field" id="loginEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <button class="btn main" type="submit" id="loginBtn">Email me a sign-in link</button>
+      <p class="note" id="loginNote">Open the link from the email on this phone. You stay signed in afterwards.</p>
+    </form>
+  </div>
+</section>
+
+<style>
+section[hidden]{display:none}
+section{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{font-size:17px;margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.tile small{display:block;color:var(--mute);font-size:13px}
+.tile b{font-family:var(--display);font-size:clamp(17px,5vw,26px);overflow-wrap:anywhere}
+.tile.p{border-top:4px solid var(--personal)}.tile.w{border-top:4px solid var(--pro)}.tile.t{border-top:4px solid var(--ink)}
+.split{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--soft)}
+.split i{display:block;height:100%}
+.split .p{background:var(--personal)}.split .w{background:var(--pro)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:8px;flex-wrap:wrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.bar{display:grid;grid-template-columns:minmax(90px,30%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}
+.bar .split{height:10px}
+.empty{color:var(--mute);text-align:center;padding:22px 8px}
+.empty a{color:var(--personal);font-weight:600}
+</style>
+<section id="v-overview">
+  <div class="tiles">
+    <div class="tile t"><small>Total spent</small><b id="tTotal"></b></div>
+    <div class="tile p"><small>Personal</small><b id="tPersonal"></b></div>
+    <div class="tile w"><small>Professional</small><b id="tPro"></b></div>
+  </div>
+  <div class="card" id="ovBody"></div>
+</section>
+
+<style>
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:14px}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.field{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);min-height:44px}
+.rows{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:11px 0;border-bottom:1px solid var(--line);align-items:center}
+.row:last-child{border-bottom:0}
+.row .d{font-weight:500;overflow-wrap:anywhere;cursor:pointer;background:none;border:0;padding:0;text-align:left}
+.row .m{font-size:13px;color:var(--mute)}
+.row .a{font-weight:600;text-align:right}
+.pill{justify-self:end;border:0;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:600;cursor:pointer;color:#fff}
+.pill.personal{background:var(--personal)}.pill.professional{background:var(--pro)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pill{color:#0c1210}}
+:root[data-theme="dark"] .pill{color:#0c1210}
+.unsure{color:var(--warn);font-size:12.5px}
+.editor{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 0 4px}
+.editor .wide{grid-column:1/-1}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 16px;cursor:pointer;font-weight:600;min-height:44px}
+.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:default}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+<section id="v-spending" hidden>
+  <div class="chips" role="group" aria-label="Filter by type">
+    <button class="chip" data-f="all" aria-pressed="true">All</button>
+    <button class="chip" data-f="personal" aria-pressed="false">Personal</button>
+    <button class="chip" data-f="professional" aria-pressed="false">Professional</button>
+  </div>
+  <input class="field" id="search" type="search" placeholder="Search this month" aria-label="Search this month">
+  <div class="card"><div class="rows" id="txList"></div></div>
+</section>
+
+<style>
+form.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form.grid .wide{grid-column:1/-1}
+label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px;min-width:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);padding:4px;border-radius:10px}
+.seg label{flex-direction:row;justify-content:center;padding:8px;border-radius:7px;cursor:pointer;color:var(--ink);font-size:14px;font-weight:500}
+.seg input{position:absolute;opacity:0}
+.seg label:has(input:checked){background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.seg label:has(input:focus-visible){outline:2px solid var(--pro)}
+.note{font-size:13px;color:var(--mute);margin:0}
+#progress{font-size:14px;color:var(--mute)}
+.rv{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.rv input[type=checkbox]{width:20px;height:20px}
+.rv select{grid-column:2/-1;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);max-width:100%}
+.rv .a{text-align:right;font-weight:600}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);z-index:5}
+#toast:empty{display:none}
+</style>
+<section id="v-add" hidden>
+  <div class="card">
+    <h2>Add an expense</h2>
+    <form class="grid" id="manual">
+      <label>Amount<input class="field" id="mAmount" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="0.00"></label>
+      <label>Date<input class="field" id="mDate" type="date" required></label>
+      <label class="wide">What was it<input class="field" id="mDesc" type="text" maxlength="80" required placeholder="e.g. Groceries at FairPrice"></label>
+      <label>Category<select class="field" id="mCat"></select></label>
+      <label>Paid by<select class="field" id="mWho"></select></label>
+      <div class="seg wide" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="mType" id="mTypeP" value="personal" checked>Personal</label>
+        <label><input type="radio" name="mType" id="mTypeW" value="professional">Professional</label>
+      </div>
+      <button class="btn main wide" type="submit" id="mSave">Save expense</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Upload a statement</h2>
+    <div class="grid" style="display:grid;gap:10px">
+      <label>Statement file (PDF, CSV or Excel)<input class="field" id="file" type="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv"></label>
+      <label>Whose statement<select class="field" id="sWho"></select></label>
+      <button class="btn main" id="scan" disabled>Scan statement</button>
+      <p class="note">Claude reads the statement text (sent through your own private server) to list each spend and mark it personal or professional. Nothing is saved until you review the list and confirm. The file itself is never stored.</p>
+      <div id="progress" role="status"></div>
+    </div>
+  </div>
+  <div class="card" id="reviewCard" hidden>
+    <h2 id="reviewTitle">Review</h2>
+    <p class="note">Tap a coloured label to switch between personal and professional. Untick anything you do not want saved.</p>
+    <div id="review"></div>
+    <div class="actions" style="margin-top:12px">
+      <button class="btn main" id="saveReview">Save</button>
+      <button class="btn" id="dropReview">Discard</button>
+    </div>
+  </div>
+</section>
+
+<section id="v-setup" hidden>
+  <div class="card">
+    <h2>Household</h2>
+    <form class="grid" id="setupForm">
+      <label>First person<input class="field" id="name0" type="text" maxlength="24"></label>
+      <label>Second person<input class="field" id="name1" type="text" maxlength="24"></label>
+      <label class="wide">Currency code<input class="field" id="currency" type="text" maxlength="3" placeholder="SGD"></label>
+      <label class="wide">What counts as professional for you
+        <textarea class="field" id="hint" rows="4" maxlength="600" placeholder="e.g. Anything from Apify, AWS or Grab rides on weekdays before 9am is work. Client lunches are work."></textarea></label>
+      <button class="btn main wide" type="submit">Save setup</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Learned merchants</h2>
+    <p class="note" id="rulesNote"></p>
+    <div class="actions" style="margin-top:10px"><button class="btn danger" id="clearRules">Forget learned merchants</button></div>
+  </div>
+  <div class="card">
+    <h2>Account</h2>
+    <p class="note" id="whoami"></p>
+    <div class="actions" style="margin-top:10px"><button class="btn" id="signOut">Sign out</button></div>
+  </div>
+</section>
+<div id="toast" role="status"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
