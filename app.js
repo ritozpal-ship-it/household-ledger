@@ -11,7 +11,7 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 
 const state={tab:'overview',ym:today().slice(0,7),filter:'all',pending:null,pendingFile:''};
 let sb=null,session=null,member=false,tx=[],loaded=false,editing=null;
-let settings={...DEFAULTS},settingsKnown=false,busy=false,notice='',yearRows=[],yearOf='';
+let settings={...DEFAULTS},settingsKnown=false,busy=false,notice='',yearRows=[],yearOf='',hasShare=false,transfers=[],shareTouched=false;
 
 function h(tag,props,...kids){const e=document.createElement(tag);
   for(const k in props||{}){const v=props[k];if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,'');else if(v!==false&&v!=null)e.setAttribute(k,v)}
@@ -28,8 +28,11 @@ const must=r=>{if(r.error)throw r.error;return r.data};
 
 /* ---------- data ---------- */
 const fromRow=r=>({...r,desc:r.descr,amount:+r.amount});
+const defShare=(type,who)=>typeOf(type)==='family'?2:(who?1:0);
 function txDoc(o){const amount=Math.round(Number(o.amount)*100)/100;
-  return {date:o.date,ym:o.date.slice(0,7),descr:String(o.desc).slice(0,80),amount,type:typeOf(o.type),category:CATS.includes(o.category)?o.category:'Other',who:o.who?1:0,source:o.source||'manual'}}
+  const d={date:o.date,ym:o.date.slice(0,7),descr:String(o.desc).slice(0,80),amount,type:typeOf(o.type),category:CATS.includes(o.category)?o.category:'Other',who:o.who?1:0,source:o.source||'manual'};
+  if(hasShare)d.share=o.share!=null&&o.share!==''&&[0,1,2].includes(+o.share)?+o.share:defShare(d.type,d.who);
+  return d}
 async function loadMonth(quiet){
   if(!sb||!member)return;const ym=state.ym;
   if(!quiet){tx=[];loaded=false;editing=null;render()}
@@ -39,10 +42,31 @@ async function loadMonth(quiet){
   render();
 }
 async function loadYear(){
-  const y=state.ym.slice(0,4);let all=[];
-  for(let from=0;;from+=1000){const r=await sb.from('transactions').select('ym,who,amount').order('id').range(from,from+999);
-    if(r.error)return;all=all.concat(r.data);if(r.data.length<1000)break}
-  yearRows=all;yearOf='all';renderYear();
+  const fetchAll=async cols=>{let all=[];for(let from=0;;from+=1000){const r=await sb.from('transactions').select(cols).order('id').range(from,from+999);
+    if(r.error)return r;all=all.concat(r.data);if(r.data.length<1000)break}return {data:all}};
+  let r=await fetchAll('ym,who,amount,date,share');
+  if(r.error){hasShare=false;r=await fetchAll('ym,who,amount,date');if(r.error)return}else hasShare=true;
+  if(hasShare){const t=await sb.from('transfers').select('*').order('date',{ascending:false});transfers=t.error?null:t.data}
+  yearRows=r.data;yearOf='all';renderYear();renderBalance();
+}
+function balanceStart(){const v=extras().balanceStart;return /^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:'2026-01-01'}
+function renderBalance(){
+  const box=$('balBody'),nm=names(),ready=hasShare&&transfers!==null;box.replaceChildren();
+  $('mShareWrap').hidden=!hasShare;$('transferCard').hidden=!ready;
+  if(yearOf!=='all'){box.append(h('p',{class:'note'},'Loading…'));return}
+  if(!ready){box.append(h('p',{class:'note'},'The balance needs a one-time database update. Run the balance script in Supabase, then reload this page.'));return}
+  const s=balanceStart(),paid=[0,0];let net=0,given=[0,0];
+  for(const r of yearRows){if(r.date<s)continue;const a=+r.amount||0,w=r.who?1:0,sh=r.share==null?2:+r.share,owed=sh===2?a/2:sh===w?0:a;paid[w]+=a;net+=w===0?owed:-owed}
+  const since=transfers.filter(t=>t.date>=s);
+  for(const t of since){const a=+t.amount||0;given[t.from_who?1:0]+=a;net+=t.from_who?-a:a}
+  net=Math.round(net*100)/100;
+  box.append(h('p',{class:'bal'},net>0?nm[1]+' owes '+nm[0]+' '+money(net):net<0?nm[0]+' owes '+nm[1]+' '+money(-net):'You are even.'),
+    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+'. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.'),
+    (given[0]||given[1])?h('p',{class:'note'},'Transfers so far: '+nm[0]+' gave '+money(given[0])+', '+nm[1]+' gave '+money(given[1])+'.'):null);
+  for(const t of since){let armed=false;
+    const del=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;del.textContent='Tap again';return}
+      try{must(await sb.from('transfers').delete().eq('id',t.id));loadYear()}catch(e){fail(e,'delete this transfer')}}},'Delete');
+    box.append(h('div',{class:'trow'},h('b',{},nm[t.from_who?1:0]+' gave '+nm[t.from_who?0:1]+' '+money(+t.amount)),del,h('small',{},t.date+(t.note?' · '+t.note:''))))}
 }
 function niceStep(x){const p=Math.pow(10,Math.floor(Math.log10(x))),f=x/p;return (f<=1?1:f<=2?2:f<=5?5:10)*p}
 function renderTimeline(){
@@ -134,7 +158,7 @@ function rowEl(t){
   const row=h('div',{class:'row'});
   const open=()=>{if(editing)return;editing=t.id;row.append(editorEl(t))};
   row.append(h('button',{class:'d',onclick:open,'aria-label':'Edit '+t.desc},t.desc),h('span',{class:'a'},money(t.amount)),
-    h('span',{class:'m'},t.date.slice(8)+'/'+t.date.slice(5,7)+' · '+(t.category||'Other')),
+    h('span',{class:'m'},t.date.slice(8)+'/'+t.date.slice(5,7)+' · '+(t.category||'Other')+(hasShare&&t.share!=null&&+t.share!==2?' · for '+names()[+t.share?1:0]:'')),
     h('button',{class:'pill '+typeOf(t.type),title:'Switch type',onclick:()=>flip(t)},TLABEL[typeOf(t.type)]));
   return row;
 }
@@ -142,9 +166,11 @@ async function flip(t){const type=nextType(t.type);
   try{must(await sb.from('transactions').update({type}).eq('id',t.id));t.type=type;render();learn(t.desc,type)}catch(e){fail(e,'change the type')}}
 function catSelect(id,val){const s=h('select',{class:'field',id});for(const c of CATS)s.append(h('option',{value:c,selected:c===val},c));return s}
 function whoSelect(id,val){const s=h('select',{class:'field',id});names().forEach((n,i)=>s.append(h('option',{value:i,selected:i===(val?1:0)},n)));return s}
+function shareSelect(id,val){const s=h('select',{class:'field wide',id,'aria-label':'Who is it for'});[[2,'For both (50/50)'],[0,'For '+names()[0]+' only'],[1,'For '+names()[1]+' only']].forEach(([v,l])=>s.append(h('option',{value:v,selected:v===val},l)));return s}
 function editorEl(t){
   const f={amount:h('input',{class:'field',id:'eAmount',type:'number',step:'0.01',min:'0',value:t.amount,'aria-label':'Amount'}),date:h('input',{class:'field',id:'eDate',type:'date',value:t.date,'aria-label':'Date'}),
     desc:h('input',{class:'field wide',id:'eDesc',type:'text',maxlength:'80',value:t.desc,'aria-label':'Description'}),cat:catSelect('eCat',t.category),who:whoSelect('eWho',t.who),
+    share:shareSelect('eShare',t.share==null?2:+t.share),
     type:h('select',{class:'field wide',id:'eType','aria-label':'Type'},TYPES.map(v=>h('option',{value:v,selected:typeOf(t.type)===v},TLABEL[v])))};
   const close=()=>{editing=null;loadMonth(true)};
   let armed=false;
@@ -152,9 +178,9 @@ function editorEl(t){
     try{must(await sb.from('transactions').delete().eq('id',t.id));close()}catch(e){fail(e,'delete this')}}},'Delete');
   const save=h('button',{class:'btn main',type:'button',onclick:async()=>{
     const amount=parseFloat(f.amount.value);if(!(amount>0)||!f.date.value||!f.desc.value.trim())return toast('Enter an amount, a date and a description.');
-    const doc=txDoc({amount,date:f.date.value,desc:f.desc.value.trim(),category:f.cat.value,who:+f.who.value,type:f.type.value,source:t.source});
+    const doc=txDoc({amount,date:f.date.value,desc:f.desc.value.trim(),category:f.cat.value,who:+f.who.value,type:f.type.value,source:t.source,share:f.share.value});
     try{must(await sb.from('transactions').update(doc).eq('id',t.id));if(doc.type!==t.type)learn(doc.descr,doc.type);close()}catch(e){fail(e,'save this')}}},'Save');
-  return h('div',{class:'editor'},f.amount,f.date,f.desc,f.cat,f.who,f.type,h('div',{class:'actions wide'},save,h('button',{class:'btn',type:'button',onclick:close},'Cancel'),del));
+  return h('div',{class:'editor'},f.amount,f.date,f.desc,f.cat,f.who,hasShare?f.share:null,f.type,h('div',{class:'actions wide'},save,h('button',{class:'btn',type:'button',onclick:close},'Cancel'),del));
 }
 
 /* ---------- manual entry and setup ---------- */
@@ -173,7 +199,7 @@ function normRec(r){return r.startDate?r:{...r,every:'month',startDate:occDate(r
 function recurring(){const r=extras().recurring;return Array.isArray(r)?r.map(normRec):[]}
 function dueRows(list,now){const rows=[];
   for(const r of list){let n=0;for(let k=0;k<1500&&n<60;k++){const d=occAt(r,k);if(d>now)break;if(r.lastDate&&d<=r.lastDate)continue;
-    rows.push({id:r.id.slice(0,24)+d.replace(/-/g,'').padStart(12,'0'),...txDoc({date:d,desc:r.desc,amount:r.amount,category:r.category,who:r.who,type:r.type,source:'recurring'})});r.lastDate=d;n++}}
+    rows.push({id:r.id.slice(0,24)+d.replace(/-/g,'').padStart(12,'0'),...txDoc({date:d,desc:r.desc,amount:r.amount,category:r.category,who:r.who,type:r.type,share:r.share,source:'recurring'})});r.lastDate=d;n++}}
   return rows}
 let recBusy=false;
 async function runRecurring(){
@@ -189,31 +215,44 @@ function renderRecurring(){const box=$('recList');box.replaceChildren();const li
     const stop=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;stop.textContent='Tap again to stop';return}
       if(await saveExtras({recurring:recurring().filter(x=>x.id!==r.id)})){renderRecurring();toast('Stopped. Entries already added stay in the ledger.')}}},'Stop');
     box.append(h('div',{class:'rec'},h('b',{},r.desc+' · '+money(r.amount)),stop,h('small',{},(FREQ[r.every]||FREQ.month)+', first on '+r.startDate+' · '+names()[r.who?1:0]+' · '+TLABEL[typeOf(r.type)]+' · '+(r.category||'Other'))))}}
-function fillPeople(){for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s.replaceChildren();names().forEach((n,i)=>s.append(h('option',{value:i},n)));if(v)s.value=v}}
+function fillPeople(){const nm=names();for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s.replaceChildren();nm.forEach((n,i)=>s.append(h('option',{value:i},n)));if(v)s.value=v}
+  const fill=(id,opts)=>{const s=$(id),v=s.value;s.replaceChildren();opts.forEach(([val,l])=>s.append(h('option',{value:val},l)));if(v)s.value=v};
+  fill('mShare',[[2,'Both of us (50/50)'],[0,nm[0]+' only'],[1,nm[1]+' only']]);fill('trDir',[[1,nm[1]+' gave '+nm[0]],[0,nm[0]+' gave '+nm[1]]]);syncShare()}
+function syncShare(){if(!shareTouched)$('mShare').value=defShare(document.querySelector('input[name=mType]:checked').value,+$('mWho').value)}
+$('mShare').addEventListener('change',()=>{shareTouched=true});$('mWho').addEventListener('change',syncShare);
+for(const r of document.querySelectorAll('input[name=mType]'))r.addEventListener('change',syncShare);
+$('transferForm').addEventListener('submit',async e=>{e.preventDefault();
+  const amount=Math.round(parseFloat($('trAmount').value)*100)/100;if(!(amount>0))return toast('Enter an amount above zero.');
+  $('trSave').disabled=true;
+  try{must(await sb.from('transfers').insert({date:$('trDate').value,from_who:+$('trDir').value,amount,note:$('trNote').value.trim().slice(0,80)}));
+    $('trAmount').value='';$('trNote').value='';toast('Transfer saved. The balance is updated.');loadYear()}
+  catch(err){fail(err,'save this transfer')}
+  $('trSave').disabled=false});
 function fillSetup(){renderRecurring();if(document.activeElement&&$('setupForm').contains(document.activeElement))return;
-  $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';const hv=hints();$('hintF').value=hv.family;$('hintP').value=hv.personal;$('hintW').value=hv.professional;
+  $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';$('balStart').value=balanceStart();const hv=hints();$('hintF').value=hv.family;$('hintP').value=hv.personal;$('hintW').value=hv.professional;
   $('whoami').textContent=session?'Signed in as '+session.user.email+'.':'';
   const n=(settings.rules||[]).length;$('rulesNote').textContent=n?n+' merchant'+(n>1?'s':'')+' remembered from your corrections. They guide the next statement scan.':'When you switch an expense between family, personal and professional, the merchant is remembered for the next statement scan.'}
 $('manual').addEventListener('submit',async e=>{e.preventDefault();
   const amount=parseFloat($('mAmount').value);if(!(amount>0))return toast('Enter an amount above zero.');
-  const doc=txDoc({amount,date:$('mDate').value,desc:$('mDesc').value.trim(),category:$('mCat').value,who:+$('mWho').value,type:document.querySelector('input[name=mType]:checked').value});
+  const doc=txDoc({amount,date:$('mDate').value,desc:$('mDesc').value.trim(),category:$('mCat').value,who:+$('mWho').value,type:document.querySelector('input[name=mType]:checked').value,share:$('mShare').value});
   $('mSave').disabled=true;
   try{
     const every=$('mRepeat').value;
     if(every){
       if(!settingsKnown)throw new Error('Setup is still loading. Try again in a moment.');
-      const tpl={id:crypto.randomUUID(),desc:doc.descr,amount:doc.amount,every,startDate:doc.date,lastDate:null,category:doc.category,who:doc.who,type:doc.type};
+      const tpl={id:crypto.randomUUID(),desc:doc.descr,amount:doc.amount,every,startDate:doc.date,lastDate:null,category:doc.category,who:doc.who,type:doc.type,share:doc.share};
       if(!await saveExtras({recurring:[...recurring(),tpl]}))return void($('mSave').disabled=false);
       $('mRepeat').value='';$('mAmount').value='';$('mDesc').value='';renderRecurring();
       if(doc.date>today())toast('Recurring expense saved. First one on '+doc.date+', then '+FREQ[every].toLowerCase()+'.');
       else{toast('Saved. It repeats '+FREQ[every].toLowerCase()+'.');state.ym=doc.ym;await runRecurring();loadMonth(true)}
     }else{must(await sb.from('transactions').insert(doc));$('mAmount').value='';$('mDesc').value='';toast('Saved '+money(doc.amount)+'.');state.ym=doc.ym;loadMonth(true)}
+    shareTouched=false;syncShare();
   }
   catch(err){fail(err,'save this expense')}
   $('mSave').disabled=false});
 $('setupForm').addEventListener('submit',async e=>{e.preventDefault();
   const cur=($('currency').value||'SGD').toUpperCase().replace(/[^A-Z]/g,'').slice(0,3)||'SGD';
-  if(await saveSettings({names:[$('name0').value.trim()||DEFAULTS.names[0],$('name1').value.trim()||DEFAULTS.names[1]],currency:cur,hint:JSON.stringify({...extras(),family:$('hintF').value.trim(),personal:$('hintP').value.trim(),professional:$('hintW').value.trim()})})){document.activeElement.blur();fillPeople();fillSetup();render();toast('Setup saved.')}});
+  if(await saveSettings({names:[$('name0').value.trim()||DEFAULTS.names[0],$('name1').value.trim()||DEFAULTS.names[1]],currency:cur,hint:JSON.stringify({...extras(),balanceStart:$('balStart').value||'2026-01-01',family:$('hintF').value.trim(),personal:$('hintP').value.trim(),professional:$('hintW').value.trim()})})){document.activeElement.blur();fillPeople();fillSetup();render();renderBalance();toast('Setup saved.')}});
 let clearArmed=false;$('clearRules').addEventListener('click',async()=>{if(!clearArmed){clearArmed=true;$('clearRules').textContent='Tap again to forget them';return}
   clearArmed=false;$('clearRules').textContent='Forget learned merchants';if(await saveSettings({rules:[]})){fillSetup();toast('Learned merchants cleared.')}});
 
@@ -336,7 +375,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&member&&!
 
 (function start(){
   for(const c of CATS)$('mCat').append(h('option',{value:c},c));
-  $('mDate').value=today();fillPeople();route();
+  $('mDate').value=today();$('trDate').value=today();fillPeople();route();
   const cfg=window.LEDGER_CONFIG||{};
   if(!cfg.url||!cfg.key||!window.supabase){setStatus('This app is not connected to its database yet (config.js is empty).');return}
   sb=window.supabase.createClient(cfg.url,cfg.key);
