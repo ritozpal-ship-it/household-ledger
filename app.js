@@ -9,7 +9,7 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 
 const state={tab:'overview',ym:today().slice(0,7),filter:'all',pending:null,pendingFile:''};
 let sb=null,session=null,member=false,tx=[],loaded=false,editing=null;
-let settings={...DEFAULTS},settingsKnown=false,busy=false,notice='';
+let settings={...DEFAULTS},settingsKnown=false,busy=false,notice='',yearRows=[],yearOf='';
 
 function h(tag,props,...kids){const e=document.createElement(tag);
   for(const k in props||{}){const v=props[k];if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,'');else if(v!==false&&v!=null)e.setAttribute(k,v)}
@@ -33,8 +33,25 @@ async function loadMonth(quiet){
   if(!quiet){tx=[];loaded=false;editing=null;render()}
   const r=await sb.from('transactions').select('*').eq('ym',ym).order('date',{ascending:false}).order('created_at',{ascending:false});
   if(ym!==state.ym)return;loaded=true;
-  if(r.error){console.error(r.error);setStatus("Can't read the ledger. "+why(r.error))}else{setStatus('');tx=r.data.map(fromRow)}
+  if(r.error){console.error(r.error);setStatus("Can't read the ledger. "+why(r.error))}else{setStatus('');tx=r.data.map(fromRow);loadYear()}
   render();
+}
+async function loadYear(){
+  const y=state.ym.slice(0,4);let all=[];
+  for(let from=0;;from+=1000){const r=await sb.from('transactions').select('ym,who,amount').gte('ym',y+'-01').lte('ym',y+'-12').order('id').range(from,from+999);
+    if(r.error)return;all=all.concat(r.data);if(r.data.length<1000)break}
+  if(y!==state.ym.slice(0,4))return;yearRows=all;yearOf=y;renderYear();
+}
+function renderYear(){
+  const y=state.ym.slice(0,4),body=$('yearBody'),nm=names();$('yearTitle').textContent=y+', month by month';body.replaceChildren();
+  if(yearOf!==y){body.append(h('div',{class:'empty'},'Loading '+y+'…'));return}
+  const m={};for(const r of yearRows){m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
+  const keys=Object.keys(m).sort();if(!keys.length){body.append(h('div',{class:'empty'},'Nothing recorded in '+y+' yet.'));return}
+  const t=h('table',{class:'yt'},h('tr',{},h('th',{},'Month'),h('th',{class:'who0'},nm[0]),h('th',{class:'who1'},nm[1]),h('th',{},'Total')));let a=0,b=0;
+  for(const k of keys){const [x,z]=m[k];a+=x;b+=z;
+    t.append(h('tr',{class:k===state.ym?'now':''},h('td',{},h('button',{type:'button',onclick:()=>{state.ym=k;loadMonth()}},new Date(+y,+k.slice(5)-1,1).toLocaleDateString(undefined,{month:'short'}))),
+      h('td',{class:'who0'},money(x)),h('td',{class:'who1'},money(z)),h('td',{},money(x+z))))}
+  t.append(h('tr',{class:'sum'},h('td',{},'Year'),h('td',{class:'who0'},money(a)),h('td',{class:'who1'},money(b)),h('td',{},money(a+b))));body.append(t);
 }
 async function loadSettings(){
   const r=await sb.from('settings').select('*').eq('id',1).maybeSingle();
@@ -63,6 +80,7 @@ function emptyBox(){return h('div',{class:'empty'},!loaded?'Loading this month�
 function renderOverview(){
   const sum=f=>tx.filter(f).reduce((s,t)=>s+(+t.amount||0),0);
   const P=sum(t=>t.type!=='professional'),W=sum(t=>t.type==='professional'),T=P+W;
+  const nm=names();$('n0').textContent=nm[0];$('n1').textContent=nm[1];$('tWho0').textContent=money(sum(t=>!t.who));$('tWho1').textContent=money(sum(t=>!!t.who));renderYear();
   $('tTotal').textContent=money(T);$('tPersonal').textContent=money(P);$('tPro').textContent=money(W);
   const body=$('ovBody');body.replaceChildren();
   if(!tx.length){body.append(emptyBox());return}
@@ -76,21 +94,21 @@ function renderOverview(){
     for(const [k,v] of list)body.append(h('div',{class:'bar'},h('span',{},k),
       h('div',{class:'split'},h('i',{class:'p',style:'width:'+(v.p/max*100)+'%'}),h('i',{class:'w',style:'width:'+(v.w/max*100)+'%'})),h('b',{},money(v.p+v.w))))};
   groups(t=>t.category||'Other','By category');
-  groups(t=>names()[t.who?1:0],'By person');
 }
 function renderList(){
   const list=$('txList');list.replaceChildren();
   const q=$('search').value.trim().toLowerCase();
   const rows=tx.filter(t=>(state.filter==='all'||t.type===state.filter)&&(!q||String(t.desc).toLowerCase().includes(q)||String(t.category).toLowerCase().includes(q)));
-  if(!tx.length){list.append(emptyBox());return}
-  if(!rows.length){list.append(h('div',{class:'empty'},'No expenses match this filter.'));return}
-  for(const t of rows)list.append(rowEl(t));
+  if(!tx.length){list.append(h('div',{class:'card',style:'grid-column:1/-1'},emptyBox()));return}
+  [0,1].forEach(w=>{const mine=rows.filter(t=>(t.who?1:0)===w);
+    list.append(h('div',{class:'card col who'+w},h('div',{class:'colhead'},h('span',{},names()[w]),h('b',{},money(mine.reduce((s,t)=>s+(+t.amount||0),0)))),
+      h('div',{class:'rows'},mine.length?mine.map(rowEl):h('div',{class:'empty'},'Nothing for this filter.'))))});
 }
 function rowEl(t){
   const row=h('div',{class:'row'});
   const open=()=>{if(editing)return;editing=t.id;row.append(editorEl(t))};
   row.append(h('button',{class:'d',onclick:open,'aria-label':'Edit '+t.desc},t.desc),h('span',{class:'a'},money(t.amount)),
-    h('span',{class:'m'},t.date+' · '+(t.category||'Other')+' · '+names()[t.who?1:0]),
+    h('span',{class:'m'},t.date.slice(8)+'/'+t.date.slice(5,7)+' · '+(t.category||'Other')),
     h('button',{class:'pill '+(t.type==='professional'?'professional':'personal'),title:'Switch type',onclick:()=>flip(t)},t.type==='professional'?'Professional':'Personal'));
   return row;
 }

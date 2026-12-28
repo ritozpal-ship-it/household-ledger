@@ -24,6 +24,30 @@ button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--pro);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<style>
+:root{--who0:#b45f06;--who1:#a3327f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--who0:#f0a857;--who1:#e58cc5}}
+:root[data-theme="dark"]{--who0:#f0a857;--who1:#e58cc5}
+.tiles.two{grid-template-columns:1fr 1fr}
+.tile.who0{border-top:4px solid var(--who0)}.tile.who1{border-top:4px solid var(--who1)}
+.tile.who0 small{color:var(--who0);font-weight:600}.tile.who1 small{color:var(--who1);font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.col{padding:12px;min-width:0}
+.col.who0{border-top:4px solid var(--who0)}.col.who1{border-top:4px solid var(--who1)}
+.colhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.colhead span{font-family:var(--display);font-weight:700;font-size:17px}
+.colhead b{font-size:17px}
+.who0 .colhead span,.who0 .colhead b{color:var(--who0)}.who1 .colhead span,.who1 .colhead b{color:var(--who1)}
+.cols .editor{grid-template-columns:1fr}
+@media (max-width:560px){.cols .row{grid-template-columns:1fr}.cols .row .a{text-align:left}.cols .pill{justify-self:start}.col{padding:10px}}
+.yt{width:100%;border-collapse:collapse;font-size:15px}
+.yt th,.yt td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line)}
+.yt th:first-child,.yt td:first-child{text-align:left}
+.yt th.who0,.yt td.who0{color:var(--who0)}.yt th.who1,.yt td.who1{color:var(--who1)}
+.yt tr.sum td{font-weight:700;border-bottom:0;border-top:2px solid var(--ink)}
+.yt tr.now td{background:var(--soft)}
+.yt button{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+</style>
 </head>
 <body>
 <main>
@@ -93,6 +117,11 @@ section{display:flex;flex-direction:column;gap:14px}
     <div class="tile p"><small>Personal</small><b id="tPersonal"></b></div>
     <div class="tile w"><small>Professional</small><b id="tPro"></b></div>
   </div>
+  <div class="tiles two">
+    <div class="tile who0"><small id="n0"></small><b id="tWho0"></b></div>
+    <div class="tile who1"><small id="n1"></small><b id="tWho1"></b></div>
+  </div>
+  <div class="card"><h2 id="yearTitle"></h2><div id="yearBody" style="overflow-x:auto"></div></div>
   <div class="card" id="ovBody"></div>
 </section>
 
@@ -127,7 +156,7 @@ section{display:flex;flex-direction:column;gap:14px}
     <button class="chip" data-f="professional" aria-pressed="false">Professional</button>
   </div>
   <input class="field" id="search" type="search" placeholder="Search this month" aria-label="Search this month">
-  <div class="card"><div class="rows" id="txList"></div></div>
+  <div class="cols" id="txList"></div>
 </section>
 
 <style>
