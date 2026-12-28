@@ -134,9 +134,10 @@ function editorEl(t){
 }
 
 /* ---------- manual entry and setup ---------- */
+function hints(){const v=settings.hint||'';try{const o=JSON.parse(v);if(o&&typeof o==='object')return {family:o.family||'',personal:o.personal||'',professional:o.professional||''}}catch(e){}return {family:'',personal:'',professional:v}}
 function fillPeople(){for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s.replaceChildren();names().forEach((n,i)=>s.append(h('option',{value:i},n)));if(v)s.value=v}}
 function fillSetup(){if(document.activeElement&&$('setupForm').contains(document.activeElement))return;
-  $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';$('hint').value=settings.hint||'';
+  $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';const hv=hints();$('hintF').value=hv.family;$('hintP').value=hv.personal;$('hintW').value=hv.professional;
   $('whoami').textContent=session?'Signed in as '+session.user.email+'.':'';
   const n=(settings.rules||[]).length;$('rulesNote').textContent=n?n+' merchant'+(n>1?'s':'')+' remembered from your corrections. They guide the next statement scan.':'When you switch an expense between family, personal and professional, the merchant is remembered for the next statement scan.'}
 $('manual').addEventListener('submit',async e=>{e.preventDefault();
@@ -148,7 +149,7 @@ $('manual').addEventListener('submit',async e=>{e.preventDefault();
   $('mSave').disabled=false});
 $('setupForm').addEventListener('submit',async e=>{e.preventDefault();
   const cur=($('currency').value||'SGD').toUpperCase().replace(/[^A-Z]/g,'').slice(0,3)||'SGD';
-  if(await saveSettings({names:[$('name0').value.trim()||DEFAULTS.names[0],$('name1').value.trim()||DEFAULTS.names[1]],currency:cur,hint:$('hint').value.trim()})){document.activeElement.blur();fillPeople();fillSetup();render();toast('Setup saved.')}});
+  if(await saveSettings({names:[$('name0').value.trim()||DEFAULTS.names[0],$('name1').value.trim()||DEFAULTS.names[1]],currency:cur,hint:JSON.stringify({family:$('hintF').value.trim(),personal:$('hintP').value.trim(),professional:$('hintW').value.trim()})})){document.activeElement.blur();fillPeople();fillSetup();render();toast('Setup saved.')}});
 let clearArmed=false;$('clearRules').addEventListener('click',async()=>{if(!clearArmed){clearArmed=true;$('clearRules').textContent='Tap again to forget them';return}
   clearArmed=false;$('clearRules').textContent='Forget learned merchants';if(await saveSettings({rules:[]})){fillSetup();toast('Learned merchants cleared.')}});
 
@@ -186,7 +187,7 @@ ${lines.join('\n')}
 Return ONLY a JSON array, no prose. One object per money-out transaction in the lines to process (purchases, bills, fees, cash withdrawals). Skip money in (salary, refunds, deposits, interest), balances, totals, card bill repayments and transfers between the holder's own accounts. If there is none, return [].
 Each object: {"date":"YYYY-MM-DD","desc":"clean merchant or description, at most 60 characters","amount":positive number,"type":"family", "personal" or "professional","category":one of ${JSON.stringify(CATS)},"sure":true or false}
 "family" means shared household spending: rent, utilities, groceries, children, school, helper, family meals, outings and holidays. "personal" means one person's own spending: their clothes, hobbies, personal care, gifts they buy, lunches on their own. "professional" means spent for work or a business: business travel and hotels, client meals, software, cloud and API subscriptions, co-working, courier and printing, conferences, professional fees. Use category "Work" for professional spends that fit no other category. When unsure between family and personal, choose "family". Set "sure" to false when the type is a guess.
-${settings.hint?'The household says about how to sort its spending: '+settings.hint+'\n':''}${rules?'Merchants the household already classified (follow these):\n'+rules:''}`;
+${TYPES.map(t=>hints()[t]?'The household says this counts as '+t+': '+hints()[t]+'\n':'').join('')}${rules?'Merchants the household already classified (follow these):\n'+rules:''}`;
 }
 function parseArray(text){const a=text.indexOf('['),b=text.lastIndexOf(']');if(a<0||b<a)return [];try{const v=JSON.parse(text.slice(a,b+1));return Array.isArray(v)?v:[]}catch(e){return []}}
 async function askClaude(prompt){const r=await sb.functions.invoke('scan',{body:{prompt}});if(r.error)throw r.error;if(!r.data||typeof r.data.text!=='string')throw new Error('scan');return r.data.text}
