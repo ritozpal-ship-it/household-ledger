@@ -226,7 +226,15 @@ label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4p
         <label><input type="radio" name="mType" id="mTypeP" value="personal">Personal</label>
         <label><input type="radio" name="mType" id="mTypeW" value="professional">Professional</label>
       </div>
-      <label class="wide check"><input type="checkbox" id="mRepeat">Repeat every month on this day</label>
+      <label class="wide">Repeat
+        <select class="field" id="mRepeat">
+          <option value="">Does not repeat</option>
+          <option value="week">Every week</option>
+          <option value="two">Every 2 weeks</option>
+          <option value="month">Every month</option>
+          <option value="quarter">Every 3 months</option>
+          <option value="year">Every year</option>
+        </select></label>
       <button class="btn main wide" type="submit" id="mSave">Save expense</button>
     </form>
   </div>

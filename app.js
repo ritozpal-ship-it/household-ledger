@@ -162,27 +162,33 @@ function extras(){const v=settings.hint||'';try{const o=JSON.parse(v);if(o&&type
 function hints(){const o=extras();return {family:o.family||'',personal:o.personal||'',professional:o.professional||''}}
 function saveExtras(patch){return saveSettings({hint:JSON.stringify({...extras(),...patch})})}
 /* ---------- recurring expenses ---------- */
-function recurring(){const r=extras().recurring;return Array.isArray(r)?r:[]}
+const FREQ={week:'Every week',two:'Every 2 weeks',month:'Every month',quarter:'Every 3 months',year:'Every year'};
 const pad=n=>String(n).padStart(2,'0');
 function occDate(ym,day){const [y,m]=ym.split('-').map(Number);return ym+'-'+pad(Math.min(day,new Date(y,m,0).getDate()))}
 function nextYm(ym){const [y,m]=ym.split('-').map(Number);return m===12?(y+1)+'-01':y+'-'+pad(m+1)}
+function addDays(d,n){const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
+function addMonths(d,n){const m=+d.slice(5,7)-1+n,yy=+d.slice(0,4)+Math.floor(m/12),mm=((m%12)+12)%12;return yy+'-'+pad(mm+1)+'-'+pad(Math.min(+d.slice(8),new Date(Date.UTC(yy,mm+1,0)).getUTCDate()))}
+function occAt(r,k){return r.every==='week'?addDays(r.startDate,7*k):r.every==='two'?addDays(r.startDate,14*k):addMonths(r.startDate,k*(r.every==='quarter'?3:r.every==='year'?12:1))}
+function normRec(r){return r.startDate?r:{...r,every:'month',startDate:occDate(r.start,r.day),lastDate:r.last?occDate(r.last,r.day):null}}
+function recurring(){const r=extras().recurring;return Array.isArray(r)?r.map(normRec):[]}
+function dueRows(list,now){const rows=[];
+  for(const r of list){let n=0;for(let k=0;k<1500&&n<60;k++){const d=occAt(r,k);if(d>now)break;if(r.lastDate&&d<=r.lastDate)continue;
+    rows.push({id:r.id.slice(0,24)+d.replace(/-/g,'').padStart(12,'0'),...txDoc({date:d,desc:r.desc,amount:r.amount,category:r.category,who:r.who,type:r.type,source:'recurring'})});r.lastDate=d;n++}}
+  return rows}
 let recBusy=false;
 async function runRecurring(){
   if(recBusy||!member||!settingsKnown||!recurring().length)return;recBusy=true;
-  try{const now=today(),rows=[],upd=recurring().map(r=>({...r}));
-    for(const r of upd){let ym=r.last?nextYm(r.last):r.start,n=0;
-      while(ym<=now.slice(0,7)&&n<36){const d=occDate(ym,r.day);if(d>now)break;
-        rows.push({id:r.id.slice(0,24)+ym.replace('-','').padStart(12,'0'),...txDoc({date:d,desc:r.desc,amount:r.amount,category:r.category,who:r.who,type:r.type,source:'recurring'})});r.last=ym;ym=nextYm(ym);n++}}
+  try{const upd=recurring().map(r=>({...r})),rows=dueRows(upd,today());
     if(rows.length){must(await sb.from('transactions').upsert(rows,{onConflict:'id',ignoreDuplicates:true}));await saveExtras({recurring:upd});
       toast('Added '+rows.length+' recurring expense'+(rows.length>1?'s':'')+'.');loadMonth(true)}
   }catch(e){console.error(e)}
   recBusy=false}
 function renderRecurring(){const box=$('recList');box.replaceChildren();const list=recurring();
-  if(!list.length){box.append(h('p',{class:'note'},'None yet. Tick "Repeat every month on this day" when you add an expense.'));return}
+  if(!list.length){box.append(h('p',{class:'note'},'None yet. Choose how often under "Repeat" when you add an expense.'));return}
   for(const r of list){let armed=false;
     const stop=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;stop.textContent='Tap again to stop';return}
       if(await saveExtras({recurring:recurring().filter(x=>x.id!==r.id)})){renderRecurring();toast('Stopped. Entries already added stay in the ledger.')}}},'Stop');
-    box.append(h('div',{class:'rec'},h('b',{},r.desc+' · '+money(r.amount)),stop,h('small',{},'Day '+r.day+' of each month · '+names()[r.who?1:0]+' · '+TLABEL[typeOf(r.type)]+' · '+(r.category||'Other'))))}}
+    box.append(h('div',{class:'rec'},h('b',{},r.desc+' · '+money(r.amount)),stop,h('small',{},(FREQ[r.every]||FREQ.month)+', first on '+r.startDate+' · '+names()[r.who?1:0]+' · '+TLABEL[typeOf(r.type)]+' · '+(r.category||'Other'))))}}
 function fillPeople(){for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s.replaceChildren();names().forEach((n,i)=>s.append(h('option',{value:i},n)));if(v)s.value=v}}
 function fillSetup(){renderRecurring();if(document.activeElement&&$('setupForm').contains(document.activeElement))return;
   $('name0').value=names()[0];$('name1').value=names()[1];$('currency').value=settings.currency||'SGD';const hv=hints();$('hintF').value=hv.family;$('hintP').value=hv.personal;$('hintW').value=hv.professional;
@@ -193,13 +199,14 @@ $('manual').addEventListener('submit',async e=>{e.preventDefault();
   const doc=txDoc({amount,date:$('mDate').value,desc:$('mDesc').value.trim(),category:$('mCat').value,who:+$('mWho').value,type:document.querySelector('input[name=mType]:checked').value});
   $('mSave').disabled=true;
   try{
-    if($('mRepeat').checked){
+    const every=$('mRepeat').value;
+    if(every){
       if(!settingsKnown)throw new Error('Setup is still loading. Try again in a moment.');
-      const day=+doc.date.slice(8),tpl={id:crypto.randomUUID(),desc:doc.descr,amount:doc.amount,day,category:doc.category,who:doc.who,type:doc.type,start:doc.ym};
+      const tpl={id:crypto.randomUUID(),desc:doc.descr,amount:doc.amount,every,startDate:doc.date,lastDate:null,category:doc.category,who:doc.who,type:doc.type};
       if(!await saveExtras({recurring:[...recurring(),tpl]}))return void($('mSave').disabled=false);
-      $('mRepeat').checked=false;$('mAmount').value='';$('mDesc').value='';renderRecurring();
-      if(doc.date>today())toast('Recurring expense saved. It will be added on '+doc.date+' and on day '+day+' of every month after.');
-      else{toast('Saved. It repeats on day '+day+' of every month.');state.ym=doc.ym;await runRecurring();loadMonth(true)}
+      $('mRepeat').value='';$('mAmount').value='';$('mDesc').value='';renderRecurring();
+      if(doc.date>today())toast('Recurring expense saved. First one on '+doc.date+', then '+FREQ[every].toLowerCase()+'.');
+      else{toast('Saved. It repeats '+FREQ[every].toLowerCase()+'.');state.ym=doc.ym;await runRecurring();loadMonth(true)}
     }else{must(await sb.from('transactions').insert(doc));$('mAmount').value='';$('mDesc').value='';toast('Saved '+money(doc.amount)+'.');state.ym=doc.ym;loadMonth(true)}
   }
   catch(err){fail(err,'save this expense')}
