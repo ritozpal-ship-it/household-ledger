@@ -40,20 +40,44 @@ async function loadMonth(quiet){
 }
 async function loadYear(){
   const y=state.ym.slice(0,4);let all=[];
-  for(let from=0;;from+=1000){const r=await sb.from('transactions').select('ym,who,amount').gte('ym',y+'-01').lte('ym',y+'-12').order('id').range(from,from+999);
+  for(let from=0;;from+=1000){const r=await sb.from('transactions').select('ym,who,amount').order('id').range(from,from+999);
     if(r.error)return;all=all.concat(r.data);if(r.data.length<1000)break}
-  if(y!==state.ym.slice(0,4))return;yearRows=all;yearOf=y;renderYear();
+  yearRows=all;yearOf='all';renderYear();
+}
+function niceStep(x){const p=Math.pow(10,Math.floor(Math.log10(x))),f=x/p;return (f<=1?1:f<=2?2:f<=5?5:10)*p}
+function renderTimeline(){
+  const box=$('tlBody'),nm=names(),read=$('tlRead');box.replaceChildren();
+  $('tlLegend').replaceChildren(h('span',{},h('i',{class:'dot',style:'background:var(--m0)'}),nm[0]),h('span',{},h('i',{class:'dot',style:'background:var(--m1)'}),nm[1]));
+  if(yearOf!=='all'){read.textContent='';box.append(h('div',{class:'empty'},'Loading…'));return}
+  const m={};for(const r of yearRows){m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
+  const keys=Object.keys(m).sort();if(!keys.length){read.textContent='';box.append(h('div',{class:'empty'},'Nothing recorded yet.'));return}
+  const nowYm=today().slice(0,7),end=keys[keys.length-1]>nowYm?keys[keys.length-1]:nowYm;let months=[],k=keys[0];
+  while(k<=end&&months.length<600){months.push(k);k=nextYm(k)}months=months.slice(-36);
+  const val=k=>m[k]||[0,0],max=Math.max(...months.map(k=>val(k)[0]+val(k)[1]),1),step=niceStep(max/4),top=Math.ceil(max/step)*step;
+  const lab=k=>new Date(+k.slice(0,4),+k.slice(5)-1,1).toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  const say=k=>{const [a,b]=val(k);return lab(k)+': '+nm[0]+' '+money(a)+', '+nm[1]+' '+money(b)+', total '+money(a+b)};
+  const show=k=>{read.textContent=say(k)};show(months.includes(state.ym)?state.ym:months[months.length-1]);
+  const axis=h('div',{class:'tlaxis'}),plot=h('div',{class:'tlplot'}),labels=h('div',{class:'tllabels'});
+  for(let v=0;v<=top+step/2;v+=step){const pct=v/top*100;axis.append(h('span',{style:'bottom:'+pct+'%'},v>=1000?(v/1000)+'k':String(v)));if(v>0)plot.append(h('div',{class:'tlgrid',style:'bottom:'+pct+'%'}))}
+  months.forEach((k,i)=>{const [a,b]=val(k);
+    const bar=h('button',{class:'tlb'+(k===state.ym?' now':''),type:'button','aria-label':say(k),title:say(k),onmouseenter:()=>show(k),onfocus:()=>show(k),onclick:()=>{if(k!==state.ym){state.ym=k;loadMonth()}}},
+      b>0&&h('span',{class:'s1',style:'height:'+(b/top*100)+'%'}),a>0&&h('span',{class:'s0',style:'height:'+(a/top*100)+'%'}));
+    plot.append(bar);
+    labels.append(h('span',{},new Date(+k.slice(0,4),+k.slice(5)-1,1).toLocaleDateString(undefined,{month:'short'}),(i===0||k.slice(5)==='01')&&h('b',{},k.slice(0,4))))});
+  const scroll=h('div',{class:'tlscroll'},plot,labels);box.append(h('div',{class:'tlwrap'},axis,scroll));
+  const toEnd=()=>{scroll.scrollLeft=scroll.scrollWidth};toEnd();requestAnimationFrame(toEnd);
 }
 function renderYear(){
-  const y=state.ym.slice(0,4),body=$('yearBody'),nm=names();$('yearTitle').textContent=y+', month by month';body.replaceChildren();
-  if(yearOf!==y){body.append(h('div',{class:'empty'},'Loading '+y+'…'));return}
-  const m={};for(const r of yearRows){m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
+  const y=state.ym.slice(0,4),body=$('yearBody'),nm=names();$('yearTitle').textContent=y+', month by month ('+(settings.currency||'SGD')+')';const whole=v=>Math.round(v).toLocaleString();body.replaceChildren();
+  renderTimeline();
+  if(yearOf!=='all'){body.append(h('div',{class:'empty'},'Loading '+y+'…'));return}
+  const m={};for(const r of yearRows){if(r.ym.slice(0,4)!==y)continue;m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
   const keys=Object.keys(m).sort();if(!keys.length){body.append(h('div',{class:'empty'},'Nothing recorded in '+y+' yet.'));return}
   const t=h('table',{class:'yt'},h('tr',{},h('th',{},'Month'),h('th',{class:'who0'},nm[0]),h('th',{class:'who1'},nm[1]),h('th',{},'Total')));let a=0,b=0;
   for(const k of keys){const [x,z]=m[k];a+=x;b+=z;
     t.append(h('tr',{class:k===state.ym?'now':''},h('td',{},h('button',{type:'button',onclick:()=>{state.ym=k;loadMonth()}},new Date(+y,+k.slice(5)-1,1).toLocaleDateString(undefined,{month:'short'}))),
-      h('td',{class:'who0'},money(x)),h('td',{class:'who1'},money(z)),h('td',{},money(x+z))))}
-  t.append(h('tr',{class:'sum'},h('td',{},'Year'),h('td',{class:'who0'},money(a)),h('td',{class:'who1'},money(b)),h('td',{},money(a+b))));body.append(t);
+      h('td',{class:'who0'},whole(x)),h('td',{class:'who1'},whole(z)),h('td',{},whole(x+z))))}
+  t.append(h('tr',{class:'sum'},h('td',{},'Year'),h('td',{class:'who0'},whole(a)),h('td',{class:'who1'},whole(b)),h('td',{},whole(a+b))));body.append(t);
 }
 async function loadSettings(){
   const r=await sb.from('settings').select('*').eq('id',1).maybeSingle();
