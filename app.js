@@ -16,8 +16,10 @@ function h(tag,props,...kids){const e=document.createElement(tag);
   for(const c of kids.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(String(c)));return e}
 function money(n){try{return new Intl.NumberFormat(undefined,{style:'currency',currency:settings.currency||'SGD'}).format(n)}catch(e){return (settings.currency||'')+' '+Number(n).toFixed(2)}}
 function names(){const n=settings.names||[];return [n[0]||DEFAULTS.names[0],n[1]||DEFAULTS.names[1]]}
-let toastT;function toast(msg){$('toast').textContent=msg;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').textContent='',4500)}
-function fail(e,what){console.error(e);toast("Couldn't "+what+'. Check your connection and try again.')}
+let toastT;function toast(msg){$('toast').textContent=msg;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').textContent='',9000)}
+function why(e){const m=e&&(e.message||e.details||e.hint)||'';return /fetch|network/i.test(m)||!m?'Check your connection and try again.':'Reason: '+String(m).slice(0,160)}
+function fail(e,what){console.error(e);toast("Couldn't "+what+'. '+why(e))}
+function validDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s&&+s.slice(0,4)>=2000&&+s.slice(0,4)<=2100}
 function merchantKey(desc){return String(desc||'').toUpperCase().replace(/[^A-Z ]+/g,' ').trim().split(/\s+/).slice(0,3).join(' ')}
 function setStatus(t){$('status').textContent=t||''}
 const must=r=>{if(r.error)throw r.error;return r.data};
@@ -181,7 +183,7 @@ $('scan').addEventListener('click',async()=>{
       prog.textContent='Sorting personal from professional: part '+(i+1)+' of '+parts+' ('+found.length+' spends found)';
       try{found.push(...parseArray(await askClaude(buildPrompt(lines.slice(i*size,(i+1)*size),head,file.name))))}catch(e){console.error(e);skipped++}
     }
-    const clean=found.filter(o=>o&&/^\d{4}-\d{2}-\d{2}$/.test(o.date)&&Number(o.amount)>0&&o.desc).map(o=>({...txDoc({...o,who:+$('sWho').value,source:'statement'}),sure:o.sure!==false,keep:true,dup:false}));
+    const clean=found.filter(o=>o&&validDate(o.date)&&Number(o.amount)>0&&Number(o.amount)<1e9&&o.desc).map(o=>({...txDoc({...o,who:+$('sWho').value,source:'statement'}),sure:o.sure!==false,keep:true,dup:false}));
     if(!clean.length)throw new Error(skipped?'The scan did not complete. Check that the scan function is set up, then try again.':'No spending was found in this file.');
     const seen=new Set();
     const old=await sb.from('transactions').select('date,amount,descr').in('ym',[...new Set(clean.map(c=>c.ym))]);
@@ -198,7 +200,7 @@ function renderReview(){
   const count=()=>{const k=p.filter(x=>x.keep);$('reviewTitle').textContent='Review '+p.length+' spends'+(state.pendingFile?' from '+state.pendingFile:'');
     $('saveReview').textContent='Save '+k.length+' ('+money(k.reduce((s,x)=>s+x.amount,0))+')';$('saveReview').disabled=!k.length};
   p.forEach((x,i)=>{
-    const flag=h('span',{class:'unsure'},x.dup?'Already in the ledger':x.sure?'':'Not sure, please check');
+    const flag=h('span',{class:'unsure'},x.err?'Not saved':x.dup?'Already in the ledger':x.sure?'':'Not sure, please check');
     const pill=h('button',{class:'pill '+x.type,type:'button',onclick:()=>{x.type=x.type==='professional'?'personal':'professional';x.sure=true;x.changed=true;pill.className='pill '+x.type;pill.textContent=x.type==='professional'?'Professional':'Personal';flag.textContent=x.dup?'Already in the ledger':''}},x.type==='professional'?'Professional':'Personal');
     const sel=h('select',{id:'rvCat'+i,'aria-label':'Category',onchange:()=>x.category=sel.value});for(const c of CATS)sel.append(h('option',{value:c,selected:c===x.category},c));
     box.append(h('div',{class:'rv'},h('input',{type:'checkbox',id:'rvKeep'+i,checked:x.keep,'aria-label':'Save '+x.descr,onchange:e=>{x.keep=e.target.checked;count()}}),
@@ -208,11 +210,17 @@ function renderReview(){
 }
 $('saveReview').addEventListener('click',async()=>{
   const p=state.pending;if(!p||busy)return;const keep=p.filter(x=>x.keep);busy=true;$('saveReview').disabled=true;
-  try{must(await sb.from('transactions').insert(keep.map(({sure,keep:k,dup,changed,...doc})=>doc)));
-    const fixes=keep.filter(x=>x.changed);if(fixes.length&&settingsKnown){let rules=settings.rules||[];for(const x of fixes){const k=merchantKey(x.descr);if(k)rules=[{k,t:x.type},...rules.filter(r=>r.k!==k)]}await saveSettings({rules:rules.slice(0,150)})}
-    const ym=keep.map(x=>x.ym).sort().pop();state.pending=null;renderReview();$('progress').textContent='';$('file').value='';$('scan').disabled=true;toast('Saved '+keep.length+' expenses.');
-    if(ym)state.ym=ym;loadMonth();location.hash='spending';
-  }catch(e){fail(e,'save these expenses');renderReview()}
+  const row=({sure,keep:k,dup,changed,err,...doc})=>doc;let saved=keep,lastErr=null;
+  const first=await sb.from('transactions').insert(keep.map(row));
+  if(first.error){saved=[];lastErr=first.error;
+    for(const x of keep){const r=await sb.from('transactions').insert(row(x));if(r.error){lastErr=r.error;x.err=true}else{saved.push(x);x.keep=false}}}
+  if(saved.length){
+    const fixes=saved.filter(x=>x.changed);if(fixes.length&&settingsKnown){let rules=settings.rules||[];for(const x of fixes){const k=merchantKey(x.descr);if(k)rules=[{k,t:x.type},...rules.filter(r=>r.k!==k)]}await saveSettings({rules:rules.slice(0,150)})}
+    const ym=saved.map(x=>x.ym).sort().pop();if(ym)state.ym=ym}
+  const left=keep.filter(x=>x.err);
+  if(!left.length){state.pending=null;renderReview();$('progress').textContent='';$('file').value='';$('scan').disabled=true;toast('Saved '+saved.length+' expenses.');loadMonth();location.hash='spending'}
+  else{state.pending=p.filter(x=>x.err||(!saved.includes(x)&&!x.keep));for(const x of left)x.keep=true;renderReview();loadMonth(true);
+    toast((saved.length?'Saved '+saved.length+'. ':'')+left.length+" couldn't be saved. "+why(lastErr))}
   busy=false});
 $('dropReview').addEventListener('click',()=>{state.pending=null;renderReview();$('progress').textContent=''});
 
