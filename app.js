@@ -28,7 +28,7 @@ const must=r=>{if(r.error)throw r.error;return r.data};
 
 /* ---------- data ---------- */
 const fromRow=r=>({...r,desc:r.descr,amount:+r.amount});
-const defShare=()=>2;
+const defShare=(type,who)=>typeOf(type)==='personal'?(who?1:0):2;
 function txDoc(o){const amount=Math.round(Number(o.amount)*100)/100;
   const d={date:o.date,ym:o.date.slice(0,7),descr:String(o.desc).slice(0,80),amount,type:typeOf(o.type),category:CATS.includes(o.category)?o.category:'Other',who:o.who?1:0,source:o.source||'manual'};
   if(hasShare)d.share=o.share!=null&&o.share!==''&&[0,1,2].includes(+o.share)?+o.share:defShare(d.type,d.who);
