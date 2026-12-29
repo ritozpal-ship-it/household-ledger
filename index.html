@@ -142,6 +142,15 @@ section{display:flex;flex-direction:column;gap:14px}
 .empty a{color:var(--personal);font-weight:600}
 </style>
 <section id="v-overview">
+  <div class="ovf">
+    <div class="chips" role="group" aria-label="Show which type of expense">
+      <button class="ochip" data-ot="all" aria-pressed="true">All types</button>
+      <button class="ochip" data-ot="family" aria-pressed="false">Family</button>
+      <button class="ochip" data-ot="personal" aria-pressed="false">Personal</button>
+      <button class="ochip" data-ot="professional" aria-pressed="false">Professional</button>
+    </div>
+    <select class="field" id="ovWho" aria-label="Show whose expenses"></select>
+  </div>
   <div class="tiles">
     <div class="tile t"><small>Total spent</small><b id="tTotal"></b></div>
     <div class="tile f"><small>Family</small><b id="tFamily"></b></div>
@@ -168,8 +177,10 @@ section{display:flex;flex-direction:column;gap:14px}
 
 <style>
 .chips{display:flex;gap:6px;flex-wrap:wrap}
-.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:14px}
-.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip,.ochip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:14px}
+.ovf{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.ovf select{width:auto;min-width:160px;flex:0 1 220px}
+.chip[aria-pressed="true"],.ochip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .field{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);min-height:44px}
 .rows{display:flex;flex-direction:column}
 .row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:11px 0;border-bottom:1px solid var(--line);align-items:center}

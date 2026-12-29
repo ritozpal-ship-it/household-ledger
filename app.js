@@ -9,7 +9,7 @@ const TABS=['overview','spending','add','setup'];
 const $=id=>document.getElementById(id);
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 
-const state={tab:'overview',ym:today().slice(0,7),filter:'all',pending:null,pendingFile:''};
+const state={tab:'overview',ym:today().slice(0,7),filter:'all',ovType:'all',ovWho:'both',pending:null,pendingFile:''};
 let sb=null,session=null,member=false,tx=[],loaded=false,editing=null;
 let settings={...DEFAULTS},settingsKnown=false,busy=false,notice='',yearRows=[],yearOf='',hasShare=false,transfers=[],shareTouched=false;
 
@@ -44,8 +44,8 @@ async function loadMonth(quiet){
 async function loadYear(){
   const fetchAll=async cols=>{let all=[];for(let from=0;;from+=1000){const r=await sb.from('transactions').select(cols).order('id').range(from,from+999);
     if(r.error)return r;all=all.concat(r.data);if(r.data.length<1000)break}return {data:all}};
-  let r=await fetchAll('ym,who,amount,date,share');
-  if(r.error){hasShare=false;r=await fetchAll('ym,who,amount,date');if(r.error)return}else hasShare=true;
+  let r=await fetchAll('ym,who,amount,date,type,share');
+  if(r.error){hasShare=false;r=await fetchAll('ym,who,amount,date,type');if(r.error)return}else hasShare=true;
   if(hasShare){const t=await sb.from('transfers').select('*').order('date',{ascending:false});transfers=t.error?null:t.data}
   yearRows=r.data;yearOf='all';renderYear();renderBalance();
 }
@@ -73,7 +73,7 @@ function renderTimeline(){
   const box=$('tlBody'),nm=names(),read=$('tlRead');box.replaceChildren();
   $('tlLegend').replaceChildren(h('span',{},h('i',{class:'dot',style:'background:var(--m0)'}),nm[0]),h('span',{},h('i',{class:'dot',style:'background:var(--m1)'}),nm[1]));
   if(yearOf!=='all'){read.textContent='';box.append(h('div',{class:'empty'},'Loading…'));return}
-  const m={};for(const r of yearRows){m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
+  const m={};for(const r of yearRows){if(!ovMatch(r))continue;m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
   const keys=Object.keys(m).sort();if(!keys.length){read.textContent='';box.append(h('div',{class:'empty'},'Nothing recorded yet.'));return}
   const nowYm=today().slice(0,7),end=keys[keys.length-1]>nowYm?keys[keys.length-1]:nowYm;let months=[],k=keys[0];
   while(k<=end&&months.length<600){months.push(k);k=nextYm(k)}months=months.slice(-36);
@@ -95,7 +95,7 @@ function renderYear(){
   const y=state.ym.slice(0,4),body=$('yearBody'),nm=names();$('yearTitle').textContent=y+', month by month ('+(settings.currency||'SGD')+')';const whole=v=>Math.round(v).toLocaleString();body.replaceChildren();
   renderTimeline();
   if(yearOf!=='all'){body.append(h('div',{class:'empty'},'Loading '+y+'…'));return}
-  const m={};for(const r of yearRows){if(r.ym.slice(0,4)!==y)continue;m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
+  const m={};for(const r of yearRows){if(r.ym.slice(0,4)!==y||!ovMatch(r))continue;m[r.ym]=m[r.ym]||[0,0];m[r.ym][r.who?1:0]+=+r.amount||0}
   const keys=Object.keys(m).sort();if(!keys.length){body.append(h('div',{class:'empty'},'Nothing recorded in '+y+' yet.'));return}
   const t=h('table',{class:'yt'},h('tr',{},h('th',{},'Month'),h('th',{class:'who0'},nm[0]),h('th',{class:'who1'},nm[1]),h('th',{},'Total')));let a=0,b=0;
   for(const k of keys){const [x,z]=m[k];a+=x;b+=z;
@@ -127,18 +127,20 @@ function render(){
   renderOverview();if(!editing)renderList();
 }
 function emptyBox(){return h('div',{class:'empty'},!loaded?'Loading this month…':['Nothing recorded for this month yet. ',h('a',{href:'#add'},'Add an expense or upload a statement')])}
+const ovMatch=r=>(state.ovType==='all'||typeOf(r.type)===state.ovType)&&(state.ovWho==='both'||(r.who?1:0)===+state.ovWho);
 function renderOverview(){
-  const sum=f=>tx.filter(f).reduce((s,t)=>s+(+t.amount||0),0);
+  const rows=tx.filter(ovMatch),sum=f=>rows.filter(f).reduce((s,t)=>s+(+t.amount||0),0);
   const F=sum(t=>typeOf(t.type)==='family'),P=sum(t=>t.type==='personal'),W=sum(t=>t.type==='professional'),T=F+P+W;$('tFamily').textContent=money(F);
   const nm=names();$('n0').textContent=nm[0];$('n1').textContent=nm[1];$('tWho0').textContent=money(sum(t=>!t.who));$('tWho1').textContent=money(sum(t=>!!t.who));renderYear();
   $('tTotal').textContent=money(T);$('tPersonal').textContent=money(P);$('tPro').textContent=money(W);
   const body=$('ovBody');body.replaceChildren();
   if(!tx.length){body.append(emptyBox());return}
+  if(!rows.length){body.append(h('div',{class:'empty'},'No expenses match this view for the month.'));return}
   const pct=v=>T?(v/T*100).toFixed(1)+'%':'0%';
   body.append(h('h2',{},'Family, personal and professional'),
     h('div',{class:'split'},h('i',{class:'f',style:'width:'+pct(F)}),h('i',{class:'p',style:'width:'+pct(P)}),h('i',{class:'w',style:'width:'+pct(W)})),
     h('div',{class:'legend'},h('span',{},h('i',{class:'dot',style:'background:var(--family)'}),'Family '+pct(F)),h('span',{},h('i',{class:'dot',style:'background:var(--personal)'}),'Personal '+pct(P)),h('span',{},h('i',{class:'dot',style:'background:var(--pro)'}),'Professional '+pct(W))));
-  const groups=(keyOf,title)=>{const g={};for(const t of tx){const k=keyOf(t);g[k]=g[k]||{f:0,p:0,w:0};g[k][{family:'f',personal:'p',professional:'w'}[typeOf(t.type)]]+=+t.amount||0}
+  const groups=(keyOf,title)=>{const g={};for(const t of rows){const k=keyOf(t);g[k]=g[k]||{f:0,p:0,w:0};g[k][{family:'f',personal:'p',professional:'w'}[typeOf(t.type)]]+=+t.amount||0}
     const tot=v=>v.f+v.p+v.w;const list=Object.entries(g).sort((a,b)=>tot(b[1])-tot(a[1]));const max=Math.max(...list.map(x=>tot(x[1])),1);
     body.append(h('h2',{style:'margin-top:18px'},title));
     for(const [k,v] of list)body.append(h('div',{class:'bar'},h('span',{},k),
@@ -217,7 +219,7 @@ function renderRecurring(){const box=$('recList');box.replaceChildren();const li
     box.append(h('div',{class:'rec'},h('b',{},r.desc+' · '+money(r.amount)),stop,h('small',{},(FREQ[r.every]||FREQ.month)+', first on '+r.startDate+' · '+names()[r.who?1:0]+' · '+TLABEL[typeOf(r.type)]+' · '+(r.category||'Other'))))}}
 function fillPeople(){const nm=names();for(const id of ['mWho','sWho']){const s=$(id),v=s.value;s.replaceChildren();nm.forEach((n,i)=>s.append(h('option',{value:i},n)));if(v)s.value=v}
   const fill=(id,opts)=>{const s=$(id),v=s.value;s.replaceChildren();opts.forEach(([val,l])=>s.append(h('option',{value:val},l)));if(v)s.value=v};
-  fill('mShare',[[2,'Both of us (50/50)'],[0,nm[0]+' only'],[1,nm[1]+' only']]);fill('trDir',[[1,nm[1]+' gave '+nm[0]],[0,nm[0]+' gave '+nm[1]]]);syncShare()}
+  fill('mShare',[[2,'Both of us (50/50)'],[0,nm[0]+' only'],[1,nm[1]+' only']]);fill('ovWho',[['both','Both of us'],[0,nm[0]+' only'],[1,nm[1]+' only']]);fill('trDir',[[1,nm[1]+' gave '+nm[0]],[0,nm[0]+' gave '+nm[1]]]);syncShare()}
 function syncShare(){if(!shareTouched)$('mShare').value=defShare(document.querySelector('input[name=mType]:checked').value,+$('mWho').value)}
 $('mShare').addEventListener('change',()=>{shareTouched=true});$('mWho').addEventListener('change',syncShare);
 for(const r of document.querySelectorAll('input[name=mType]'))r.addEventListener('change',syncShare);
@@ -371,6 +373,8 @@ function shift(n){const [y,m]=state.ym.split('-').map(Number);const d=new Date(y
 $('prevMonth').addEventListener('click',()=>shift(-1));$('nextMonth').addEventListener('click',()=>shift(1));
 for(const c of document.querySelectorAll('.chip'))c.addEventListener('click',()=>{state.filter=c.dataset.f;for(const o of document.querySelectorAll('.chip'))o.setAttribute('aria-pressed',o===c);renderList()});
 $('search').addEventListener('input',()=>{if(!editing)renderList()});
+for(const c of document.querySelectorAll('.ochip'))c.addEventListener('click',()=>{state.ovType=c.dataset.ot;for(const o of document.querySelectorAll('.ochip'))o.setAttribute('aria-pressed',o===c);renderOverview()});
+$('ovWho').addEventListener('change',()=>{state.ovWho=$('ovWho').value;renderOverview()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&member&&!editing&&!busy){loadMonth(true);loadSettings()}});
 
 (function start(){
