@@ -56,12 +56,12 @@ function renderBalance(){
   if(yearOf!=='all'){box.append(h('p',{class:'note'},'Loading…'));return}
   if(!ready){box.append(h('p',{class:'note'},'The balance needs a one-time database update. Run the balance script in Supabase, then reload this page.'));return}
   const s=balanceStart(),paid=[0,0];let net=0,given=[0,0];
-  for(const r of yearRows){if(r.date<s)continue;const a=+r.amount||0,w=r.who?1:0,sh=r.share==null?2:+r.share,owed=sh===2?a/2:sh===w?0:a;if(typeOf(r.type)!=='professional')paid[w]+=a;net+=w===0?owed:-owed}
+  for(const r of yearRows){if(r.date<s||typeOf(r.type)==='professional')continue;const a=+r.amount||0,w=r.who?1:0,sh=r.share==null?2:+r.share,owed=sh===2?a/2:sh===w?0:a;paid[w]+=a;net+=w===0?owed:-owed}
   const since=transfers.filter(t=>t.date>=s);
   for(const t of since){const a=+t.amount||0;given[t.from_who?1:0]+=a;net+=t.from_who?-a:a}
   net=Math.round(net*100)/100;
   box.append(h('p',{class:'bal'},net>0?nm[1]+' owes '+nm[0]+' '+money(net):net<0?nm[0]+' owes '+nm[1]+' '+money(-net):'You are even.'),
-    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+', professional expenses left out. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.')
+    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+'. Professional expenses are not counted. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.')
     );
   if(given[0]||given[1])box.append(h('p',{class:'note'},'Transfers so far: '+nm[0]+' gave '+money(given[0])+', '+nm[1]+' gave '+money(given[1])+'.'));
   for(const t of since){let armed=false;
