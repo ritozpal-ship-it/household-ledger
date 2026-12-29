@@ -56,12 +56,12 @@ function renderBalance(){
   if(yearOf!=='all'){box.append(h('p',{class:'note'},'Loading…'));return}
   if(!ready){box.append(h('p',{class:'note'},'The balance needs a one-time database update. Run the balance script in Supabase, then reload this page.'));return}
   const s=balanceStart(),paid=[0,0];let net=0,given=[0,0];
-  for(const r of yearRows){if(r.date<s)continue;const a=+r.amount||0,w=r.who?1:0,sh=r.share==null?2:+r.share,owed=sh===2?a/2:sh===w?0:a;paid[w]+=a;net+=w===0?owed:-owed}
+  for(const r of yearRows){if(r.date<s)continue;const a=+r.amount||0,w=r.who?1:0,sh=r.share==null?2:+r.share,owed=sh===2?a/2:sh===w?0:a;if(typeOf(r.type)!=='professional')paid[w]+=a;net+=w===0?owed:-owed}
   const since=transfers.filter(t=>t.date>=s);
   for(const t of since){const a=+t.amount||0;given[t.from_who?1:0]+=a;net+=t.from_who?-a:a}
   net=Math.round(net*100)/100;
   box.append(h('p',{class:'bal'},net>0?nm[1]+' owes '+nm[0]+' '+money(net):net<0?nm[0]+' owes '+nm[1]+' '+money(-net):'You are even.'),
-    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+'. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.')
+    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+', professional expenses left out. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.')
     );
   if(given[0]||given[1])box.append(h('p',{class:'note'},'Transfers so far: '+nm[0]+' gave '+money(given[0])+', '+nm[1]+' gave '+money(given[1])+'.'));
   for(const t of since){let armed=false;
@@ -128,24 +128,24 @@ function render(){
   renderOverview();if(!editing)renderList();
 }
 function emptyBox(){return h('div',{class:'empty'},!loaded?'Loading this month…':['Nothing recorded for this month yet. ',h('a',{href:'#add'},'Add an expense or upload a statement')])}
-const ovMatch=r=>(state.ovType==='all'||typeOf(r.type)===state.ovType)&&(state.ovWho==='both'||(r.who?1:0)===+state.ovWho);
+const ovMatch=r=>typeOf(r.type)!=='professional'&&(state.ovType==='all'||typeOf(r.type)===state.ovType)&&(state.ovWho==='both'||(r.who?1:0)===+state.ovWho);
 function renderOverview(){
   const rows=tx.filter(ovMatch),sum=f=>rows.filter(f).reduce((s,t)=>s+(+t.amount||0),0);
-  const F=sum(t=>typeOf(t.type)==='family'),P=sum(t=>t.type==='personal'),W=sum(t=>t.type==='professional'),T=F+P+W;$('tFamily').textContent=money(F);
+  const F=sum(t=>typeOf(t.type)==='family'),P=sum(t=>t.type==='personal'),T=F+P;$('tFamily').textContent=money(F);
   const nm=names();$('n0').textContent=nm[0];$('n1').textContent=nm[1];$('tWho0').textContent=money(sum(t=>!t.who));$('tWho1').textContent=money(sum(t=>!!t.who));renderYear();
-  $('tTotal').textContent=money(T);$('tPersonal').textContent=money(P);$('tPro').textContent=money(W);
+  $('tTotal').textContent=money(T);$('tPersonal').textContent=money(P);
   const body=$('ovBody');body.replaceChildren();
   if(!tx.length){body.append(emptyBox());return}
   if(!rows.length){body.append(h('div',{class:'empty'},'No expenses match this view for the month.'));return}
   const pct=v=>T?(v/T*100).toFixed(1)+'%':'0%';
-  body.append(h('h2',{},'Family, personal and professional'),
-    h('div',{class:'split'},h('i',{class:'f',style:'width:'+pct(F)}),h('i',{class:'p',style:'width:'+pct(P)}),h('i',{class:'w',style:'width:'+pct(W)})),
-    h('div',{class:'legend'},h('span',{},h('i',{class:'dot',style:'background:var(--family)'}),'Family '+pct(F)),h('span',{},h('i',{class:'dot',style:'background:var(--personal)'}),'Personal '+pct(P)),h('span',{},h('i',{class:'dot',style:'background:var(--pro)'}),'Professional '+pct(W))));
+  body.append(h('h2',{},'Family and personal'),
+    h('div',{class:'split'},h('i',{class:'f',style:'width:'+pct(F)}),h('i',{class:'p',style:'width:'+pct(P)})),
+    h('div',{class:'legend'},h('span',{},h('i',{class:'dot',style:'background:var(--family)'}),'Family '+pct(F)),h('span',{},h('i',{class:'dot',style:'background:var(--personal)'}),'Personal '+pct(P))));
   const groups=(keyOf,title)=>{const g={};for(const t of rows){const k=keyOf(t);g[k]=g[k]||{f:0,p:0,w:0};g[k][{family:'f',personal:'p',professional:'w'}[typeOf(t.type)]]+=+t.amount||0}
     const tot=v=>v.f+v.p+v.w;const list=Object.entries(g).sort((a,b)=>tot(b[1])-tot(a[1]));const max=Math.max(...list.map(x=>tot(x[1])),1);
     body.append(h('h2',{style:'margin-top:18px'},title));
     for(const [k,v] of list)body.append(h('div',{class:'bar'},h('span',{},k),
-      h('div',{class:'split'},h('i',{class:'f',style:'width:'+(v.f/max*100)+'%'}),h('i',{class:'p',style:'width:'+(v.p/max*100)+'%'}),h('i',{class:'w',style:'width:'+(v.w/max*100)+'%'})),h('b',{},money(tot(v)))))};
+      h('div',{class:'split'},h('i',{class:'f',style:'width:'+(v.f/max*100)+'%'}),h('i',{class:'p',style:'width:'+(v.p/max*100)+'%'})),h('b',{},money(tot(v)))))};
   groups(t=>t.category||'Other','By category');
 }
 function renderList(){

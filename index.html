@@ -49,7 +49,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .bal{font-family:var(--display);font-size:22px;font-weight:700;margin:0 0 4px;text-wrap:balance}
 .trow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .trow small{color:var(--mute)}.trow .btn{min-height:36px;padding:6px 12px;grid-row:1/3;grid-column:2}
-.tiles.two{grid-template-columns:1fr 1fr}
+.tiles.two{grid-template-columns:1fr 1fr}.tiles.three{grid-template-columns:repeat(3,1fr)}
 .tile.who0{border-top:4px solid var(--who0)}.tile.who1{border-top:4px solid var(--who1)}
 .tile.who0 small{color:var(--who0);font-weight:600}.tile.who1 small{color:var(--who1);font-weight:600}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
@@ -127,6 +127,7 @@ section{display:flex;flex-direction:column;gap:14px}
 .card h2{font-size:17px;margin-bottom:10px}
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 @media (max-width:560px){.tiles{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.tiles.three{grid-template-columns:1fr 1fr}.tiles.three .t{grid-column:1/-1}}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
 .tile small{display:block;color:var(--mute);font-size:13px}
 .tile b{font-family:var(--display);font-size:clamp(17px,5vw,26px);overflow-wrap:anywhere}
@@ -147,15 +148,13 @@ section{display:flex;flex-direction:column;gap:14px}
       <button class="ochip" data-ot="all" aria-pressed="true">All types</button>
       <button class="ochip" data-ot="family" aria-pressed="false">Family</button>
       <button class="ochip" data-ot="personal" aria-pressed="false">Personal</button>
-      <button class="ochip" data-ot="professional" aria-pressed="false">Professional</button>
     </div>
     <select class="field" id="ovWho" aria-label="Show whose expenses"></select>
   </div>
-  <div class="tiles">
+  <div class="tiles three">
     <div class="tile t"><small>Total spent</small><b id="tTotal"></b></div>
     <div class="tile f"><small>Family</small><b id="tFamily"></b></div>
     <div class="tile p"><small>Personal</small><b id="tPersonal"></b></div>
-    <div class="tile w"><small>Professional</small><b id="tPro"></b></div>
   </div>
   <div class="tiles two">
     <div class="tile who0"><small id="n0"></small><b id="tWho0"></b></div>
