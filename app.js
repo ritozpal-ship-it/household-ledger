@@ -61,8 +61,9 @@ function renderBalance(){
   for(const t of since){const a=+t.amount||0;given[t.from_who?1:0]+=a;net+=t.from_who?-a:a}
   net=Math.round(net*100)/100;
   box.append(h('p',{class:'bal'},net>0?nm[1]+' owes '+nm[0]+' '+money(net):net<0?nm[0]+' owes '+nm[1]+' '+money(-net):'You are even.'),
-    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+'. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.'),
-    (given[0]||given[1])?h('p',{class:'note'},'Transfers so far: '+nm[0]+' gave '+money(given[0])+', '+nm[1]+' gave '+money(given[1])+'.'):null);
+    h('p',{class:'note'},'Counted from '+s+'. '+nm[0]+' paid '+money(paid[0])+' and '+nm[1]+' paid '+money(paid[1])+'. Shared expenses are split 50/50; an expense marked for one person is entirely theirs.')
+    );
+  if(given[0]||given[1])box.append(h('p',{class:'note'},'Transfers so far: '+nm[0]+' gave '+money(given[0])+', '+nm[1]+' gave '+money(given[1])+'.'));
   for(const t of since){let armed=false;
     const del=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;del.textContent='Tap again';return}
       try{must(await sb.from('transfers').delete().eq('id',t.id));loadYear()}catch(e){fail(e,'delete this transfer')}}},'Delete');
