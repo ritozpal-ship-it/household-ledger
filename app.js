@@ -175,6 +175,7 @@ function editorEl(t){
     desc:h('input',{class:'field wide',id:'eDesc',type:'text',maxlength:'80',value:t.desc,'aria-label':'Description'}),cat:catSelect('eCat',t.category),who:whoSelect('eWho',t.who),
     share:shareSelect('eShare',t.share==null?2:+t.share),
     type:h('select',{class:'field wide',id:'eType','aria-label':'Type'},TYPES.map(v=>h('option',{value:v,selected:typeOf(t.type)===v},TLABEL[v])))};
+  f.type.addEventListener('change',()=>{f.share.value=defShare(f.type.value,+f.who.value)});
   const close=()=>{editing=null;loadMonth(true)};
   let armed=false;
   const del=h('button',{class:'btn danger',type:'button',onclick:async()=>{if(!armed){armed=true;del.textContent='Tap again to delete';return}
